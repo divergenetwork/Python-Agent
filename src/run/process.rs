@@ -6,6 +6,7 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::process::Command;
 
 use super::{Envelope, Error, Feed};
+use crate::packages;
 use crate::registration;
 
 /// Where the script runs from: root's home, the image's working
@@ -16,7 +17,10 @@ const CWD: &str = "/root";
 /// Run the harness once and take its envelope.
 ///
 /// `python3 <harness> <source>`, the feed on stdin, stdout and stderr
-/// captured whole. The feed is written and the process waited for
+/// captured whole. The script's packages are where the preparation
+/// put them, [`packages::BASE`]: that is `PYTHONUSERBASE`, so the
+/// interpreter finds them as it finds any user install, and its
+/// `bin` leads `PATH`, so a package's own programs are found by name. The feed is written and the process waited for
 /// TOGETHER: the harness reads stdin to its end before it writes
 /// anything, so neither pipe can fill against the other, and a
 /// process that dies before reading — a source that will not parse —
@@ -35,6 +39,8 @@ pub async fn invoke(feed: &Feed<'_>) -> Result<Envelope, Error> {
         .arg(registration::HARNESS)
         .arg(registration::SOURCE)
         .current_dir(CWD)
+        .env("PYTHONUSERBASE", packages::BASE)
+        .env("PATH", path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -66,4 +72,13 @@ pub async fn invoke(feed: &Feed<'_>) -> Result<Envelope, Error> {
         line: line.to_string(),
         error,
     })
+}
+
+/// `PATH` for the script: the packages' `bin`, then the image's own.
+fn path() -> String {
+    let bin = format!("{}/bin", packages::BASE);
+    match std::env::var("PATH") {
+        Ok(path) if !path.is_empty() => format!("{bin}:{path}"),
+        _ => bin,
+    }
 }

@@ -22,7 +22,7 @@ The agent's template arguments:
 | member | what it is |
 |---|---|
 | `python` | The source, run as written on every turn. Required. |
-| `requirements` | Packages the source needs, each a name with one version constraint. Installed with pip once, when the agent registers. Optional. |
+| `requirements` | Packages the source needs, each a name with one version constraint. Installed with pip once for every agent that lists the same ones, and cached: see "Requirements" below. Optional. |
 | `dependencies` | Tool containers the agent depends on, each a Diverge dependency tool template. The daemon deploys them and serves their tools to the script. Optional. |
 
 The full JSON Schema is in the image's document,
@@ -58,6 +58,43 @@ The agent takes chat only. It makes no structured decisions.
 
 [`HARNESS.md`](HARNESS.md) states the whole contract: how the source
 is run, how a failure is reported, and what is kept between runs.
+
+## Requirements
+
+Installing packages is the slow part of starting an agent, and it is
+all network. One template may have a hundred agents with the same
+requirements, so what pip installs is kept and shared.
+
+The cache is in the image's database, which every container of this
+image reaches. A set of requirements is kept under a hash of the
+requirements themselves, sorted, so the order they are listed in does
+not matter.
+
+When an agent starts:
+
+| the cache has | the agent does |
+|---|---|
+| The set, checked for updates in the last 48 hours | Unpacks it. Nothing is downloaded. |
+| Nothing | Takes the set's lock, installs with pip, and stores the result. |
+| The set, not checked for 48 hours or more | Takes the set's lock and asks pip for updates. If nothing changed, only the time is written. If something did, the result is stored again. |
+
+Only one agent holds a set's lock at a time. An agent that gets the
+lock looks again first: if another agent did the work while it
+waited, it lets go and unpacks what that agent stored. Unpacking
+takes no lock, so any number of agents unpack at once.
+
+If pip cannot reach the network when it checks for updates, the
+cached set is used as it is, and the next agent to start checks
+again.
+
+The agent registers before any of this is done, so the tools it
+depends on are deployed while its packages are prepared. Its first
+run waits for the packages. If the preparation fails, that run is
+answered with the reason, and the next run tries again.
+
+Packages are installed for the agent alone, under
+`/var/lib/diverge-python/packages`, and not into the system
+interpreter.
 
 ## Building
 

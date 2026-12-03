@@ -12,7 +12,10 @@
 //! the agent value this image accepts (see [`main`]); `POST
 //! /register` is that value, told once for the container's life
 //! before any loop — a run before it is refused — and is when its
-//! source is written to disk and its requirements installed.
+//! source is written to disk. Its requirements are prepared behind
+//! the registration's answer, from the image's cache of them where
+//! it has them and from pip where it has not, and the first run
+//! waits for them: see [`registration`] and [`packages`].
 //! No model: every turn RUNS the agent's Python against the whole
 //! conversation and the caller's tool and resource lists, and reads
 //! what its last expression answers. Its tool calls go through the
@@ -26,7 +29,9 @@
 //! runtime, and it may not be up at all until a request comes. So
 //! the server binds and waits, and the first thing to touch the
 //! proxy — the database, the MCP session — is `POST /run` itself.
-//! Registration touches the disk and pip, never the proxy. Making
+//! Registration itself touches the disk alone. The preparation it
+//! starts reaches the image's database, through the proxy that has
+//! just called `/register` and so is up. Making
 //! the [`Client`] is no I/O.
 //!
 //! # What is an error, and what is not
@@ -50,6 +55,7 @@ mod agent;
 mod claim;
 mod continuation;
 mod history;
+mod packages;
 mod r#loop;
 mod queue;
 mod registration;
@@ -211,6 +217,13 @@ async fn run(
             })),
         ));
     }
+    // The agent's requirements, in place before anything is claimed:
+    // waited for while they are prepared, however long that takes. A
+    // failure is a real error, the status and the reason, and the
+    // next run prepares again.
+    if let Err(error) = registration::prepared(&client).await {
+        return Err((error.status(), Json(error.message())));
+    }
     // Not a refusal of the kind below: the running loop owns the
     // queue, and this ask changes nothing.
     let Some(claim) = Claim::take() else {
@@ -323,15 +336,20 @@ async fn run(
 }
 
 /// `POST /register`: the `arguments`, the agent, once, for the container's life —
-/// written and installed on the way in.
+/// written on the way in.
 ///
-/// A value this image will not take is `400`; so are requirements
-/// pip will not install, with everything pip said; an agent already
+/// A value this image will not take is `400`; an agent already
 /// registered is `409`, whatever the second carries — the agent
-/// never changes; the disk or pip failing to start is `500`. `200`,
-/// with the tools the agent depends on passed back, is the agent held, its source on disk and its packages present.
-/// The answer waits for the install, however long it takes.
-async fn register(Json(request): Json<register::request::Request>) -> Result<(StatusCode, Json<Response>), Refusal> {
+/// never changes; the disk failing is `500`. `200`, with the tools
+/// the agent depends on passed back, is the agent held and its
+/// source on disk. The answer does not wait for the agent's
+/// requirements: they are prepared behind it, while the caller
+/// deploys those tools, and the first run waits for them — see
+/// [`registration`].
+async fn register(
+    State(client): State<Arc<Client>>,
+    Json(request): Json<register::request::Request>,
+) -> Result<(StatusCode, Json<Response>), Refusal> {
     let agent: Agent = match serde_json::from_value(request.arguments) {
         Ok(agent) => agent,
         Err(error) => {
@@ -345,7 +363,7 @@ async fn register(Json(request): Json<register::request::Request>) -> Result<(St
         }
     };
     let dependencies = agent.dependencies.clone();
-    match registration::register(agent).await {
+    match registration::register(agent, client).await {
         Ok(()) => Ok((StatusCode::OK, Json(Response { dependencies, permissions: Vec::new() }))),
         Err(error) => Err((error.status(), Json(error.message()))),
     }

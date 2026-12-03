@@ -13,7 +13,8 @@ Python.
 The whole container, never run as an image: the agent vocabulary
 with its schema (`agent/`); the server (`main.rs`, openrouter's);
 openrouter's claim, queue, continuation and history verbatim;
-registration as the install (`registration.rs`); the harness
+registration (`registration.rs`), and the requirements' cache
+behind it (`packages/`); the harness
 (`harness.py`, carried in the binary and written to disk at
 registration); one run of the script (`run/`); and the loop
 (`loop/`): list, run, check, call, seam.
@@ -27,20 +28,63 @@ out). Dropped from the SDK's reference type: `upstream` (the image
 is the discriminator), `memory` and `disk` (the container request's
 ceilings, not the agent's vocabulary).
 
-## Registration is the install
+## Registration answers, then the requirements are prepared
 
 `POST /register` writes `/var/lib/diverge-python/harness.py` and
-`agent.py`, then runs `python3 -m pip install --no-cache-dir
---break-system-packages name<op>version…` if there are any
-requirements, and only then holds the agent. The answer waits for
-pip, however long. A failed install is `400 {kind: "requirements",
-error: {status, output}}` with everything pip said, and the agent
-stays unregistered for a corrected one; the disk or pip failing to
-start is `500`; a second registration is `409`. The whole handler
-runs under one lock, so two registrations cannot interleave their
-installs. Nothing of the proxy's is touched. System python, no venv,
-by ruling: `--break-system-packages` holds on Debian's guarded
-interpreter and on the official image's unguarded one alike.
+`agent.py`, holds the agent, and answers at once with the agent's
+dependencies, so the caller deploys them while the requirements are
+prepared. The disk failing is `500`; a second registration is `409`.
+The handler runs under one lock.
+
+The preparation starts on a task of its own as the registration
+answers, and `/run` waits for it before it claims anything. Done
+once for the container's life; one that failed is made again by the
+next `/run`, which answers the failure if it fails again: `400
+{kind: "requirements", error: {status, output}}` with everything pip
+said, and `500` for the cache, the archive, the disk, or pip failing
+to start.
+
+## The requirements are cached, in the image's database
+
+Installed with `python3 -m pip install --user --no-cache-dir
+--break-system-packages name<op>version…`, `PYTHONUSERBASE` being
+`/var/lib/diverge-python/packages`. So everything pip writes for the
+agent is beneath that one directory, and the script runs with the
+same `PYTHONUSERBASE`, and with the directory's `bin` first on
+`PATH`. System python still, and no venv: a user install is the
+interpreter's own second place to look. `--break-system-packages`
+holds on Debian's guarded interpreter and on the official image's
+unguarded one alike.
+
+The directory is kept whole, as a gzipped tar cut into 4 MiB rows,
+in the `image` database, under the SHA-256 of the requirements:
+`name<op>version` lines, names normalized as PEP 503 does, sorted,
+with the machine's architecture. Two tables, `requirements` (hash,
+generation, updated) and `requirements_chunks`.
+
+- Cached, and checked within 48 hours: unpacked. No lock. The read
+  is one `REPEATABLE READ` transaction, so it sees one whole archive
+  whatever is written meanwhile.
+- Missing, or 48 hours past its last check: a session advisory lock
+  on a number hashed from the key, on a connection of its own, then
+  a second look. Fresh now: another container did the work; the
+  lock is let go, then the set is unpacked. Still missing: pip
+  installs into the emptied directory, and it is stored. Still
+  stale: the set is unpacked, `pip install --upgrade
+  --upgrade-strategy eager` is run, and `pip freeze --user --all`
+  from before and after are compared. Equal: `updated` alone is
+  written. Different: the directory is stored again, whole. pip
+  refusing: the cached set is unpacked again and used, and `updated`
+  is left.
+- A store is one transaction: the new generation's rows, the row
+  turned to it, the old generations deleted.
+- A container that dies holding the lock lets go, since the lock is
+  its connection's.
+- The cache failing is the preparation failing. pip is not run in
+  its place.
+
+Never run: not the lock, not the tar pipes, not pip's user install
+in this image.
 
 ## The run: `python3 harness.py agent.py`, once per turn
 

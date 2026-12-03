@@ -4,9 +4,12 @@
 #
 # The container proxy is NOT in this image. The host injects it at
 # runtime, and it may not be up at all until a request comes — which
-# is why the loop touches nothing of the proxy's until `POST /run`
-# arrives: no database, no MCP session before then. Registration
-# touches only the disk and pip.
+# is why the program touches nothing of the proxy's until the proxy
+# calls it: the requirements' cache at `POST /register`, the
+# continuation and the MCP session at `POST /run`.
+#
+# tar and gzip, which pack and unpack the cached packages, are the
+# runner image's own: Debian ships both in every install.
 #
 # Build from THIS directory. The crate takes the Diverge SDK by git at
 # a pinned commit, so the build needs the network and nothing beside

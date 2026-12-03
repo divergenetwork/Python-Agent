@@ -1,27 +1,40 @@
-//! The agent, registered once for the container's life — and made
-//! runnable as it is registered.
+//! The agent, registered once for the container's life, and its
+//! requirements prepared behind the registration's answer.
 //!
 //! The server tells the container its agent exactly once, at
 //! `POST /register`, before the first loop; the agent never changes
-//! after. Registering is also the install: the harness and the
-//! agent's source are written under [`DIR`], and its requirements are
-//! pip-installed into the system interpreter, BEFORE the agent counts
-//! as registered — so a run never meets a missing package, and an
-//! agent whose requirements will not install is refused where the
-//! caller can see why, and stays unregistered for a corrected one to
-//! be told. Nothing here touches the proxy: the disk is the image's,
-//! and pip reaches the index on its own.
+//! after. Registering writes the harness and the agent's source
+//! under [`DIR`], holds the agent, and answers. The rules of what
+//! comes after:
+//!
+//! 1. **The answer does not wait for the requirements.** The answer
+//!    carries the tools the agent depends on, and the caller deploys
+//!    them on it. So it is given at once, and the tools are deployed
+//!    while the requirements are prepared, and not after.
+//! 2. **The preparation starts at the registration**, on a task of
+//!    its own: see [`packages::prepare`].
+//! 3. **A run waits for it.** [`prepared`] is asked before a loop
+//!    starts, and returns once the requirements are in place, so a
+//!    run never meets a missing package.
+//! 4. **It is done once.** A preparation that ended well is never
+//!    made again for the container's life.
+//! 5. **One that failed is made again by the next run that asks**,
+//!    and that run is answered with why it failed, if it fails again.
+//!    The task of rule 2 has no one to tell, so its failure is said
+//!    by the run that finds it.
 //!
 //! One registration at a time: the whole of [`register`] runs under a
-//! lock, so two arriving together cannot interleave their installs,
-//! and the second finds the agent set and is refused.
+//! lock, so two arriving together cannot interleave, and the second
+//! finds the agent set and is refused.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use axum::http::StatusCode;
-use tokio::sync::Mutex;
+use diverge_sdk::container_proxy::inside::Client;
+use tokio::sync::{Mutex, OnceCell};
 
 use crate::agent::Agent;
+use crate::packages;
 
 /// Where the agent lives on disk.
 pub const DIR: &str = "/var/lib/diverge-python";
@@ -41,17 +54,14 @@ static AGENT: OnceLock<Agent> = OnceLock::new();
 /// The registration in progress, if one is.
 static REGISTERING: Mutex<()> = Mutex::const_new(());
 
-/// Register the agent: write it, install it, hold it.
-///
-/// `python3 -m pip install --no-cache-dir --break-system-packages`,
-/// one `name<op>version` argument per requirement, waited for as long
-/// as it takes — nothing here times out. `--break-system-packages`
-/// because the interpreter is the system's, and the container is the
-/// disposable environment Debian's PEP 668 guard exists to protect
-/// elsewhere; the official python image's pip is not Debian's and
-/// does not raise the guard, but the flag holds on either. No
-/// requirements, no pip: the install is skipped entirely.
-pub async fn register(agent: Agent) -> Result<(), Error> {
+/// The agent's requirements, once in place: rules 4 and 5. A cell
+/// that is being set makes every other asker wait for it, and one
+/// whose setting failed is left unset for the next.
+static PREPARED: OnceCell<()> = OnceCell::const_new();
+
+/// Register the agent: write it, hold it, and start preparing its
+/// requirements. Returns before they are prepared: rule 1.
+pub async fn register(agent: Agent, client: Arc<Client>) -> Result<(), Error> {
     let _registering = REGISTERING.lock().await;
     if AGENT.get().is_some() {
         return Err(Error::Registered);
@@ -65,40 +75,33 @@ pub async fn register(agent: Agent) -> Result<(), Error> {
         .await
         .map_err(Error::Files)?;
 
-    if !agent.requirements.is_empty() {
-        let output = tokio::process::Command::new("python3")
-            .args([
-                "-m",
-                "pip",
-                "install",
-                "--no-cache-dir",
-                "--break-system-packages",
-            ])
-            .args(agent.pip_arguments())
-            .output()
-            .await
-            .map_err(Error::Pip)?;
-        if !output.status.success() {
-            let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-            text.push_str(&String::from_utf8_lossy(&output.stderr));
-            return Err(Error::Requirements {
-                status: output.status.code(),
-                output: text,
-            });
-        }
-    }
-
     // Checked empty above, under the lock this still holds: the set
     // cannot lose.
     let _ = AGENT.set(agent);
+    // Rule 2. What it returns is the next run's to find: rule 5.
+    tokio::spawn(async move {
+        let _ = prepared(&client).await;
+    });
     Ok(())
 }
 
 /// Whether an agent is registered. The loop needs nothing of the
-/// agent itself — its source is on disk, its packages installed —
-/// only that it is there.
+/// agent itself, since its source is on disk, only that it is there.
 pub fn registered() -> bool {
     AGENT.get().is_some()
+}
+
+/// The agent's requirements in place: waited for while they are being
+/// prepared, and prepared now where the last attempt failed. Rules 3
+/// to 5. With no agent registered there is nothing to prepare.
+pub async fn prepared(client: &Client) -> Result<(), packages::Error> {
+    let Some(agent) = AGENT.get() else {
+        return Ok(());
+    };
+    PREPARED
+        .get_or_try_init(|| packages::prepare(agent, client))
+        .await
+        .map(|_| ())
 }
 
 /// A registration that did not happen.
@@ -110,29 +113,15 @@ pub enum Error {
     /// The harness or the source could not be written.
     #[error("the agent's files could not be written: {0}")]
     Files(std::io::Error),
-    /// pip could not be started at all.
-    #[error("pip could not be started: {0}")]
-    Pip(std::io::Error),
-    /// pip ran and refused: the requirements did not install.
-    #[error("the requirements did not install")]
-    Requirements {
-        /// pip's exit code, absent if a signal ended it.
-        status: Option<i32>,
-        /// Everything pip said, stdout then stderr.
-        output: String,
-    },
 }
 
 impl Error {
     /// The status the refusal carries: a second registration is a
-    /// conflict, a requirement that will not install is the caller's
-    /// mistake, and the disk or pip failing to start is the
-    /// container's.
+    /// conflict, and the disk failing is the container's.
     pub fn status(&self) -> StatusCode {
         match self {
             Error::Registered => StatusCode::CONFLICT,
-            Error::Files(_) | Error::Pip(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            Error::Requirements { .. } => StatusCode::BAD_REQUEST,
+            Error::Files(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 
@@ -146,17 +135,6 @@ impl Error {
             Error::Files(_) => serde_json::json!({
                 "kind": "files",
                 "error": self.to_string(),
-            }),
-            Error::Pip(_) => serde_json::json!({
-                "kind": "pip",
-                "error": self.to_string(),
-            }),
-            Error::Requirements { status, output } => serde_json::json!({
-                "kind": "requirements",
-                "error": {
-                    "status": status,
-                    "output": output,
-                },
             }),
         }
     }
