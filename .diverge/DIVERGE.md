@@ -450,7 +450,7 @@
       }
     }
   },
-  "memory": 536870912,
+  "memory": 268435456,
   "disk": 1073741824,
   "chat": {
     "prompt_modalities": {
