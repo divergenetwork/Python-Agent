@@ -86,9 +86,12 @@ pub async fn register(agent: Agent, client: Arc<Client>) -> Result<(), Error> {
     // Checked empty above, under the lock this still holds: the set
     // cannot lose.
     let _ = AGENT.set(agent);
+    let Some(agent) = AGENT.get() else {
+        return Ok(());
+    };
     // Rule 2. What it returns is the next run's to find: rule 5.
     tokio::spawn(async move {
-        let _ = prepared(&client).await;
+        let _ = ready(agent, &client).await;
     });
     Ok(())
 }
@@ -109,15 +112,23 @@ pub async fn prepared(client: &Client) -> Result<Option<packages::Outcome>, pack
     let Some(agent) = AGENT.get() else {
         return Ok(None);
     };
-    let outcome = *PREPARED
-        .get_or_try_init(|| packages::prepare(agent, client))
-        .await?;
+    let outcome = ready(agent, client).await?;
     let mut told = TOLD.lock().await;
     if *told {
         return Ok(None);
     }
     *told = true;
     Ok(outcome)
+}
+
+/// The requirements in place, and how: rules 4 and 5, and nothing of
+/// rule 6. The registration's own task asks this, and is no run: it
+/// is told nothing that a run should be the one to say.
+async fn ready(agent: &Agent, client: &Client) -> Result<Option<packages::Outcome>, packages::Error> {
+    PREPARED
+        .get_or_try_init(|| packages::prepare(agent, client))
+        .await
+        .copied()
 }
 
 /// A registration that did not happen.
