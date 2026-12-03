@@ -558,8 +558,9 @@ dependencies = [
 
 [[package]]
 name = "diverge-sdk"
-version = "1.0.1"
-source = "git+https://github.com/divergenetwork/Diverge.git?rev=e7191d99c90f2833b8e1f1f0df9295707ddf2780#e7191d99c90f2833b8e1f1f0df9295707ddf2780"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beef5b366f4530b8f603cc4297411d3617bd2cd77c9b7638feeac96ba6f70ce2"
 dependencies = [
  "aes-gcm",
  "axum",
