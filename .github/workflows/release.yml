@@ -1,125 +1,213 @@
-# Releases the image: built for linux/amd64 and linux/arm64, and
-# published to registry.diverge.network/diverge/python-agent as one
-# image of both.
+# Releases the image to registry.diverge.network, by hand: Actions, this
+# workflow, Run workflow. Built for every platform, pushed, and tagged
+# with its version and `latest`.
 #
-# Started by pushing a tag `v<version>`, the version being the one in
-# Cargo.toml: `git tag v1.0.0 && git push origin v1.0.0`.
+# WHAT IT PUBLISHES
 #
-# No secret is stored. Each job signs in as this repository: see
-# .github/actions/registry-login.
+#   registry.diverge.network/diverge/python-agent:<version>
+#   registry.diverge.network/diverge/python-agent:latest
 #
-# The rules:
+#   Both tags name one multi-platform image. `<version>` is the `version`
+#   of `Cargo.toml`: to release a new version, change it there, commit,
+#   and run this. A version released again takes its tag, as `latest` is
+#   taken by every release: the tag then names the new image, and the
+#   old one is still there by its digest.
 #
-# 1. The tag is the crate's version, or nothing is built.
-# 2. Each platform is built on a runner of that platform, so nothing
-#    is compiled under emulation, and is pushed with no tag, by its
-#    digest alone.
-# 3. Only when both are pushed are they joined into one image, which
-#    is given the tags: the version, and `latest`. So a tag never
-#    names an image of one platform, or a release half made.
+# HOW IT SIGNS IN: NO SECRET
+#
+#   The registry repository lists this GitHub repository as a publisher.
+#   So a run proves which repository it is, and nothing is stored here:
+#
+#   1. GitHub signs the run a token saying which repository it is, made
+#      out to identity.diverge.network.
+#   2. identity.diverge.network exchanges it for a publisher token, good
+#      for an hour.
+#   3. `docker login registry.diverge.network -u diverge`, with that.
+#
+#   The three are `.github/actions/sign-in`.
+#
+#   The image is built before it signs in, so the hour covers the push
+#   alone, however long the build takes.
+#
+#   The registry repository must exist, with this GitHub repository added
+#   under its Publishers, before the first run: a publisher pushes to a
+#   repository, and makes none.
+#
+# PLATFORMS
+#
+#   linux/amd64 and linux/arm64: every platform a Diverge provider runs
+#   containers on. Each is built on a machine of its own architecture,
+#   with no emulation.
+#
+# HOW A MULTI-PLATFORM IMAGE IS PUT TOGETHER
+#
+#   build (amd64) -+
+#                  +- publish: one index naming both, tagged
+#   build (arm64) -+
+#
+#   Each build pushes its platform's image by digest, with no tag. The
+#   publish job then pushes an index that names the two, under both tags.
+#   Nothing is tagged until both platforms are there.
 
-name: Release
+name: release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+
+# One release at a time, and none cut short.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  # What lets a job prove which repository it runs in.
-  id-token: write
+  id-token: write   # GitHub signs the run the token it publishes by
 
 env:
-  IMAGE: registry.diverge.network/diverge/python-agent
+  REGISTRY: registry.diverge.network
+  IDENTITY: https://identity.diverge.network
+  # The registry namespace: the publishing account's username.
+  NAMESPACE: diverge
+  # The image: its registry repository's name.
+  IMAGE: python-agent
 
 jobs:
-  # Rule 1.
+  # ── The version, and that the run may publish ─────────────────────────
   version:
+    name: version
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.read.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - id: version
+      - uses: actions/checkout@v7
+      - id: read
+        name: Read the version from Cargo.toml
         run: |
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::the tag is $GITHUB_REF_NAME, and the version in Cargo.toml is $version: the tag must be v$version"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Cargo.toml states no version of the form 1.2.3"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Signed in here, and an upload begun and abandoned, for nothing
+      # but to fail now, before a long build, where the registry
+      # repository is not there or does not list this GitHub repository
+      # as a publisher. Signing in alone does not say: the registry
+      # takes any real publisher token, and refuses the push.
+      - uses: ./.github/actions/sign-in
+      - name: Check that this repository may publish the image
+        run: |
+          set -euo pipefail
+          basic=$(jq --raw-output --arg registry "$REGISTRY" '.auths[$registry].auth' ~/.docker/config.json)
+          uploads="https://$REGISTRY/v2/$NAMESPACE/$IMAGE/blobs/uploads/"
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --request POST --header "Authorization: Basic $basic" --header "Content-Length: 0" "$uploads")
+          if [ "$status" != "202" ]; then
+            echo "::error::registry.diverge.network would not take a push to $NAMESPACE/$IMAGE ($status). Make that repository at the registry, and add this GitHub repository under its Publishers."
+            exit 1
+          fi
 
-  # Rule 2.
+  # ── One platform's image, built and pushed by digest ──────────────────
   build:
+    name: build (${{ matrix.platform }})
     needs: version
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
+      id-token: write
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
-          - platform: linux/amd64
-            name: amd64
-            runner: ubuntu-24.04
-          - platform: linux/arm64
-            name: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
+          - { platform: linux/amd64, arch: amd64, runs-on: ubuntu-24.04 }
+          - { platform: linux/arm64, arch: arm64, runs-on: ubuntu-24.04-arm }
     steps:
-      - uses: actions/checkout@v4
-      # A builder that can push an image by its digest, with no tag.
-      - run: docker buildx create --use
-      - uses: ./.github/actions/registry-login
-      # No provenance and no SBOM: each would add a manifest of its
-      # own beside the image's, and the image is all that is released.
-      - name: Build and push by digest
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      # Built first, into a cache, with nobody signed in: the publisher
+      # token is good for an hour, and a build may take longer.
+      - name: Build
+        run: |
+          docker buildx build \
+            --platform "${{ matrix.platform }}" \
+            --file Containerfile \
+            --provenance=false --sbom=false \
+            --cache-to type=local,dest=/tmp/cache,mode=max \
+            .
+      - uses: ./.github/actions/sign-in
+      # The same build again, which the cache answers whole: this only
+      # pushes. By digest, with no tag: the index is what is tagged.
+      - name: Push
         run: |
           set -euo pipefail
           docker buildx build \
             --platform "${{ matrix.platform }}" \
             --file Containerfile \
-            --provenance=false \
-            --sbom=false \
-            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,oci-mediatypes=true,push=true" \
-            --metadata-file metadata.json \
+            --provenance=false --sbom=false \
+            --cache-from type=local,src=/tmp/cache \
+            --output "type=image,name=$REGISTRY/$NAMESPACE/$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file /tmp/metadata.json \
             .
-          jq --raw-output '."containerimage.digest"' metadata.json > "digest-${{ matrix.name }}"
-          echo "${{ matrix.platform }}: $(cat "digest-${{ matrix.name }}")" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+          mkdir --parents /tmp/digests
+          jq --raw-output '."containerimage.digest"' /tmp/metadata.json > "/tmp/digests/${{ matrix.arch }}"
+          echo "${{ matrix.platform }}: $(cat "/tmp/digests/${{ matrix.arch }}")"
+      - uses: actions/upload-artifact@v7
         with:
-          name: digest-${{ matrix.name }}
-          path: digest-${{ matrix.name }}
+          name: digest-${{ matrix.arch }}
+          path: /tmp/digests/${{ matrix.arch }}
           if-no-files-found: error
           retention-days: 1
 
-  # Rule 3.
+  # ── The index that names every platform, tagged ───────────────────────
   publish:
+    name: publish
     needs: [version, build]
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.index.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: actions/download-artifact@v8
         with:
+          path: /tmp/digests
           pattern: digest-*
           merge-multiple: true
-          path: digests
-      - run: docker buildx create --use
-      - uses: ./.github/actions/registry-login
-      - name: Join the platforms and tag the image
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
+      - uses: ./.github/actions/sign-in
+      - id: index
+        name: Tag the multi-platform image with its version, and as latest
         run: |
           set -euo pipefail
+          name="$REGISTRY/$NAMESPACE/$IMAGE"
+          version="${{ needs.version.outputs.version }}"
           sources=()
-          for file in digests/digest-*; do
-            sources+=("$IMAGE@$(cat "$file")")
+          for file in /tmp/digests/*; do
+            sources+=("$name@$(cat "$file")")
           done
-          docker buildx imagetools create \
-            --tag "$IMAGE:$VERSION" \
-            --tag "$IMAGE:latest" \
-            "${sources[@]}"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq --raw-output .digest)
+          docker buildx imagetools create --tag "$name:$version" --tag "$name:latest" "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$name:$version" --format '{{json .Manifest}}' | jq --raw-output .digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           {
-            echo "Published \`$IMAGE:$VERSION\` and \`$IMAGE:latest\`."
+            echo "## $IMAGE $version"
             echo
-            echo "The image, which an agent template names: \`$digest\`"
+            echo "Published as \`$name:$version\` and \`$name:latest\`."
+            echo
+            echo "| | digest |"
+            echo "|---|---|"
+            echo "| **the image, every platform** | \`$digest\` |"
+            for file in /tmp/digests/*; do
+              echo "| linux/$(basename "$file") | \`$(cat "$file")\` |"
+            done
+            echo
+            echo "A Diverge template names the image by the first digest:"
+            echo
+            echo '```json'
+            echo "{\"digest\": \"$digest\", \"references\": [{\"registry\": \"$REGISTRY\", \"name\": \"$NAMESPACE/$IMAGE\"}]}"
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

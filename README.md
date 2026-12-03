@@ -151,21 +151,22 @@ build needs the network.
 The image is published at `registry.diverge.network/diverge/python-agent`,
 built for `linux/amd64` and `linux/arm64`.
 
-To release, set the version in `Cargo.toml`, commit, and push a tag of
-that version:
+A release is run by hand: on GitHub, under Actions, choose the
+[release workflow](.github/workflows/release.yml) and press "Run
+workflow". The version released is the `version` in `Cargo.toml`, so to
+release a new one, change it there and commit first.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+What a run does:
 
-The [release workflow](.github/workflows/release.yml) does the rest:
-
-1. It checks that the tag is the version in `Cargo.toml`.
-2. It builds each platform on a runner of that platform, and pushes
-   each by its digest, with no tag.
-3. Once both are pushed, it joins them into one image and tags it with
+1. Reads the version, and checks that this repository may publish
+   before anything is built.
+2. Builds each platform on a runner of that platform, and pushes each
+   by its digest, with no tag.
+3. Once both are pushed, joins them into one image and tags it with
    the version and `latest`.
+
+A version released again takes its tag: the tag then names the new
+image, and the old one is still there by its digest.
 
 No secret is stored in this repository. The registry repository lists
 this GitHub repository as a trusted publisher, so each job proves to
