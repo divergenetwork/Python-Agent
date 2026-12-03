@@ -485,4 +485,6 @@ turn against the conversation and the caller's tool and resource
 lists; no model. It takes chat, and structured decisions: on a
 decision's run the source is handed the decision, and answers it.
 
+Source: [github.com/divergenetwork/Python-Agent](https://github.com/divergenetwork/Python-Agent).
+
 Credentials: none.
