@@ -1,6 +1,6 @@
 [package]
 name = "python-agent"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["Diverge <admin@diverge.network>"]
 description = "An agent container for Diverge that runs Python source given in its arguments on every turn, with no model"
