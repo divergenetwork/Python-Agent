@@ -22,10 +22,10 @@
 //!    and that run is answered with why it failed, if it fails again.
 //!    The task of rule 2 has no one to tell, so its failure is said
 //!    by the run that finds it.
-//! 6. **How it went is said once.** The first run to ask is told how
-//!    the requirements were prepared, to say it in the agent's log;
-//!    no later run is, and an agent with no requirements has nothing
-//!    to say.
+//! 6. **Nothing is said of it.** What the agent says is what its
+//!    script says. The preparation adds no chunk to any run: how it
+//!    went is not reported, and only its failure is, as the refusal
+//!    of the run that met it.
 //!
 //! One registration at a time: the whole of [`register`] runs under a
 //! lock, so two arriving together cannot interleave, and the second
@@ -58,14 +58,10 @@ static AGENT: OnceLock<Agent> = OnceLock::new();
 /// The registration in progress, if one is.
 static REGISTERING: Mutex<()> = Mutex::const_new(());
 
-/// The agent's requirements, once in place, with how they were
-/// prepared: rules 4 and 5. A cell that is being set makes every
-/// other asker wait for it, and one whose setting failed is left
-/// unset for the next.
-static PREPARED: OnceCell<Option<packages::Outcome>> = OnceCell::const_new();
-
-/// Whether a run has been told how the preparation went: rule 6.
-static TOLD: Mutex<bool> = Mutex::const_new(false);
+/// The agent's requirements, once in place: rules 4 and 5. A cell
+/// that is being set makes every other asker wait for it, and one
+/// whose setting failed is left unset for the next.
+static PREPARED: OnceCell<()> = OnceCell::const_new();
 
 /// Register the agent: write it, hold it, and start preparing its
 /// requirements. Returns before they are prepared: rule 1.
@@ -86,12 +82,9 @@ pub async fn register(agent: Agent, client: Arc<Client>) -> Result<(), Error> {
     // Checked empty above, under the lock this still holds: the set
     // cannot lose.
     let _ = AGENT.set(agent);
-    let Some(agent) = AGENT.get() else {
-        return Ok(());
-    };
     // Rule 2. What it returns is the next run's to find: rule 5.
     tokio::spawn(async move {
-        let _ = ready(agent, &client).await;
+        let _ = prepared(&client).await;
     });
     Ok(())
 }
@@ -105,30 +98,14 @@ pub fn registered() -> bool {
 /// The agent's requirements in place: waited for while they are being
 /// prepared, and prepared now where the last attempt failed. Rules 3
 /// to 5. With no agent registered there is nothing to prepare.
-///
-/// Returns how they were prepared to the first run that asks, and
-/// none to every run after it: rule 6.
-pub async fn prepared(client: &Client) -> Result<Option<packages::Outcome>, packages::Error> {
+pub async fn prepared(client: &Client) -> Result<(), packages::Error> {
     let Some(agent) = AGENT.get() else {
-        return Ok(None);
+        return Ok(());
     };
-    let outcome = ready(agent, client).await?;
-    let mut told = TOLD.lock().await;
-    if *told {
-        return Ok(None);
-    }
-    *told = true;
-    Ok(outcome)
-}
-
-/// The requirements in place, and how: rules 4 and 5, and nothing of
-/// rule 6. The registration's own task asks this, and is no run: it
-/// is told nothing that a run should be the one to say.
-async fn ready(agent: &Agent, client: &Client) -> Result<Option<packages::Outcome>, packages::Error> {
     PREPARED
         .get_or_try_init(|| packages::prepare(agent, client))
         .await
-        .copied()
+        .map(|_| ())
 }
 
 /// A registration that did not happen.

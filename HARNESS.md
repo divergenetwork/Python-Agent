@@ -159,12 +159,12 @@ Each turn is checked whole before any of it is yielded; all under
 Tool calls go out as on a chat run. The turn that answers ends the
 stream.
 
-## The requirements' outcome is said once
+## Nothing but the script speaks
 
-The first run after a start, chat or decision, says one non-fatal
-notification right after its first chunk: `{kind: "requirements",
-prepared: "installed" | "unpacked" | "checked" | "updated" |
-"kept"}`. An agent with no requirements says none.
+Every chunk of a run is the script's own, the user parts or the
+decision said back, a tool's answer, or the loop's one fatal
+notification where the run failed. The program adds nothing else:
+how the requirements were prepared is not reported in any run.
 
 ## What the script is fed
 

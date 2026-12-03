@@ -37,41 +37,10 @@ use store::State;
 /// is what the cache keeps.
 pub const BASE: &str = "/var/lib/diverge-python/packages";
 
-/// How the requirements came to be in [`BASE`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Outcome {
-    /// Installed by pip from nothing, and cached: rule 5.
-    Installed,
-    /// Unpacked from the cache, with nothing asked of the network:
-    /// rules 2 and 4.
-    Unpacked,
-    /// Unpacked, checked for updates, and found to need none: rule 6.
-    Checked,
-    /// Unpacked, checked for updates, changed, and cached again:
-    /// rule 6.
-    Updated,
-    /// Unpacked and used as it was, because the check for updates
-    /// could not be made: rule 6.
-    Kept,
-}
-
-impl Outcome {
-    /// The outcome's name, as the agent's log states it.
-    pub fn name(self) -> &'static str {
-        match self {
-            Outcome::Installed => "installed",
-            Outcome::Unpacked => "unpacked",
-            Outcome::Checked => "checked",
-            Outcome::Updated => "updated",
-            Outcome::Kept => "kept",
-        }
-    }
-}
-
 /// What is left to do once the lock is let go.
 enum Next {
-    /// The packages are in [`BASE`], and this is how.
-    Ready(Outcome),
+    /// The packages are in [`BASE`].
+    Ready,
     /// Another container cached them meanwhile: unpack what it left.
     Restore,
 }
@@ -115,12 +84,10 @@ enum Next {
 ///    that will not answer is an error, and pip is not run in its
 ///    place: an agent that quietly installed from the network every
 ///    time would hide exactly what this is for.
-///
-/// Returns how they were prepared, or none by rule 1.
-pub async fn prepare(agent: &Agent, client: &Client) -> Result<Option<Outcome>, Error> {
+pub async fn prepare(agent: &Agent, client: &Client) -> Result<(), Error> {
     // Rule 1.
     if agent.requirements.is_empty() {
-        return Ok(None);
+        return Ok(());
     }
     let key = Key::of(&agent.requirements);
     let url = client.postgres_url(Database::Image);
@@ -129,33 +96,32 @@ pub async fn prepare(agent: &Agent, client: &Client) -> Result<Option<Outcome>, 
     let pool = PgPoolOptions::new().max_connections(2).connect(&url).await?;
     let outcome = cached(agent, &key, &url, &pool).await;
     pool.close().await;
-    outcome.map(Some)
+    outcome
 }
 
 /// Rules 2 to 7 of [`prepare`].
-async fn cached(agent: &Agent, key: &Key, url: &str, pool: &PgPool) -> Result<Outcome, Error> {
+async fn cached(agent: &Agent, key: &Key, url: &str, pool: &PgPool) -> Result<(), Error> {
     store::ensure(pool).await?;
     // Rule 2.
     if store::state(pool, key).await? == State::Fresh && archive::restore(pool, key).await? {
-        return Ok(Outcome::Unpacked);
+        return Ok(());
     }
     // Rule 3.
     let lock = Lock::acquire(url, key.lock()).await?;
     let outcome = held(agent, key, pool).await;
     // Rule 7: let go first, whatever happened.
     let released = lock.release().await;
-    let outcome = match outcome? {
-        Next::Ready(outcome) => outcome,
+    match outcome? {
+        Next::Ready => {}
         // Rule 4.
         Next::Restore => {
             if !archive::restore(pool, key).await? {
                 return Err(Error::Gone);
             }
-            Outcome::Unpacked
         }
-    };
+    }
     released?;
-    Ok(outcome)
+    Ok(())
 }
 
 /// What is done under the lock: the second look, and rules 4 to 6 of
@@ -167,33 +133,31 @@ async fn held(agent: &Agent, key: &Key, pool: &PgPool) -> Result<Next, Error> {
         // Rule 5.
         State::Missing => {
             fresh(agent, key, pool).await?;
-            Ok(Next::Ready(Outcome::Installed))
+            Ok(Next::Ready)
         }
         // Rule 6.
         State::Stale => {
             if !archive::restore(pool, key).await? {
                 fresh(agent, key, pool).await?;
-                return Ok(Next::Ready(Outcome::Installed));
+                return Ok(Next::Ready);
             }
             let before = pip::installed().await?;
             match pip::install(agent, true).await {
                 Ok(()) => {
                     if pip::installed().await? == before {
                         store::touch(pool, key).await?;
-                        Ok(Next::Ready(Outcome::Checked))
                     } else {
                         archive::save(pool, key).await?;
-                        Ok(Next::Ready(Outcome::Updated))
                     }
                 }
                 Err(Error::Requirements { .. }) => {
                     if !archive::restore(pool, key).await? {
                         return Err(Error::Gone);
                     }
-                    Ok(Next::Ready(Outcome::Kept))
                 }
-                Err(error) => Err(error),
+                Err(error) => return Err(error),
             }
+            Ok(Next::Ready)
         }
     }
 }

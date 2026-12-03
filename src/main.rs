@@ -209,10 +209,9 @@ async fn run(
     // waited for while they are prepared, however long that takes. A
     // failure is a real error, the status and the reason, and the
     // next run prepares again.
-    let prepared = match registration::prepared(&client).await {
-        Ok(prepared) => prepared,
-        Err(error) => return Err((error.status(), Json(error.message()))),
-    };
+    if let Err(error) = registration::prepared(&client).await {
+        return Err((error.status(), Json(error.message())));
+    }
     // Not a refusal of the kind below: the running loop owns the
     // queue, and this ask changes nothing.
     let Some(claim) = Claim::take() else {
@@ -234,7 +233,7 @@ async fn run(
                 Ok(items) => items,
                 Err(error) => return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(error.message()))),
             };
-            return stream(claim, None, prepared, items.boxed()).await;
+            return stream(claim, None, items.boxed()).await;
         }
     };
     let generation = QUEUE.open().await;
@@ -288,22 +287,19 @@ async fn run(
             return Err(refuse(generation, StatusCode::INTERNAL_SERVER_ERROR, error.message()).await);
         }
     };
-    stream(claim, Some(pool), prepared, items.boxed()).await
+    stream(claim, Some(pool), items.boxed()).await
 }
 
 /// The loop's items as the answer to `/run`: the first item decides
 /// the status, and the rest is the stream.
 ///
 /// `pool` is where a chat run's history is saved; a decision's run
-/// has none, and yields no history. `prepared` is how the agent's
-/// requirements were prepared, where this is the run that says so:
-/// it is said as a notification, not fatal, right after the first
-/// chunk, so that the agent's log states whether its packages were
-/// installed or unpacked from the cache.
+/// has none, and yields no history. Every chunk of the stream is the
+/// script's own, or the loop's fatal last word where the run failed:
+/// the program says nothing else.
 async fn stream(
     claim: Claim,
     pool: Option<sqlx::PgPool>,
-    prepared: Option<packages::Outcome>,
     mut items: futures_util::stream::BoxStream<'static, Result<Item, r#loop::Error>>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     // The first item decides. Pulled here, before the status is
@@ -331,12 +327,6 @@ async fn stream(
         let mut items = items;
         if let Some(chunk) = first {
             yield Ok(event(&chunk));
-        }
-        if let Some(prepared) = prepared {
-            yield Ok(event(&notification(serde_json::json!({
-                "kind": "requirements",
-                "prepared": prepared.name(),
-            }), false)));
         }
         while let Some(item) = items.next().await {
             match item {
