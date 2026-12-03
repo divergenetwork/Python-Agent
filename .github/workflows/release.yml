@@ -1,0 +1,125 @@
+# Releases the image: built for linux/amd64 and linux/arm64, and
+# published to registry.diverge.network/diverge/python-agent as one
+# image of both.
+#
+# Started by pushing a tag `v<version>`, the version being the one in
+# Cargo.toml: `git tag v1.0.0 && git push origin v1.0.0`.
+#
+# No secret is stored. Each job signs in as this repository: see
+# .github/actions/registry-login.
+#
+# The rules:
+#
+# 1. The tag is the crate's version, or nothing is built.
+# 2. Each platform is built on a runner of that platform, so nothing
+#    is compiled under emulation, and is pushed with no tag, by its
+#    digest alone.
+# 3. Only when both are pushed are they joined into one image, which
+#    is given the tags: the version, and `latest`. So a tag never
+#    names an image of one platform, or a release half made.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  # What lets a job prove which repository it runs in.
+  id-token: write
+
+env:
+  IMAGE: registry.diverge.network/diverge/python-agent
+
+jobs:
+  # Rule 1.
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, and the version in Cargo.toml is $version: the tag must be v$version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  # Rule 2.
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            name: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            name: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      # A builder that can push an image by its digest, with no tag.
+      - run: docker buildx create --use
+      - uses: ./.github/actions/registry-login
+      # No provenance and no SBOM: each would add a manifest of its
+      # own beside the image's, and the image is all that is released.
+      - name: Build and push by digest
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --platform "${{ matrix.platform }}" \
+            --file Containerfile \
+            --provenance=false \
+            --sbom=false \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,oci-mediatypes=true,push=true" \
+            --metadata-file metadata.json \
+            .
+          jq --raw-output '."containerimage.digest"' metadata.json > "digest-${{ matrix.name }}"
+          echo "${{ matrix.platform }}: $(cat "digest-${{ matrix.name }}")" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.name }}
+          path: digest-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # Rule 3.
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: digests
+      - run: docker buildx create --use
+      - uses: ./.github/actions/registry-login
+      - name: Join the platforms and tag the image
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          sources=()
+          for file in digests/digest-*; do
+            sources+=("$IMAGE@$(cat "$file")")
+          done
+          docker buildx imagetools create \
+            --tag "$IMAGE:$VERSION" \
+            --tag "$IMAGE:latest" \
+            "${sources[@]}"
+          digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq --raw-output .digest)
+          {
+            echo "Published \`$IMAGE:$VERSION\` and \`$IMAGE:latest\`."
+            echo
+            echo "The image, which an agent template names: \`$digest\`"
+          } >> "$GITHUB_STEP_SUMMARY"

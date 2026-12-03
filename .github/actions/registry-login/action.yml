@@ -1,0 +1,46 @@
+# Signs docker in to registry.diverge.network as this repository, with
+# no stored secret.
+#
+# The registry repository diverge/python-agent lists this GitHub
+# repository as a trusted publisher. So a job here proves which
+# repository it runs in, and is let in for an hour:
+#
+# 1. GitHub hands the job a token that says which repository and
+#    workflow it is, made out to identity.diverge.network.
+# 2. identity.diverge.network checks it and exchanges it for a
+#    publisher token made out to the registry.
+# 3. docker signs in with that token. The username `diverge` says what
+#    kind of credential it is, and is not an account.
+#
+# The calling job needs `permissions: id-token: write`, or step 1 is
+# refused.
+
+name: Sign in to Diverge's registry
+description: Sign docker in to registry.diverge.network as this repository, by trusted publishing.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+
+        # Step 1.
+        proof=$(curl --fail --silent --show-error \
+          --header "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+          "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://identity.diverge.network" \
+          | jq --raw-output .value)
+        echo "::add-mask::$proof"
+
+        # Step 2.
+        token=$(curl --fail --silent --show-error --request POST https://identity.diverge.network/token \
+          --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+          --data-urlencode subject_token="$proof" \
+          --data-urlencode subject_token_type=urn:ietf:params:oauth:token-type:jwt \
+          --data-urlencode audience=https://registry.diverge.network \
+          --data-urlencode client_id=diverge \
+          | jq --raw-output .access_token)
+        echo "::add-mask::$token"
+
+        # Step 3.
+        printf '%s' "$token" | docker login registry.diverge.network --username diverge --password-stdin

@@ -145,3 +145,32 @@ The digest is what an agent template names as its image.
 
 The crate takes the Diverge SDK by git at a pinned commit, so the
 build needs the network.
+
+## Releasing
+
+The image is published at `registry.diverge.network/diverge/python-agent`,
+built for `linux/amd64` and `linux/arm64`.
+
+To release, set the version in `Cargo.toml`, commit, and push a tag of
+that version:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The [release workflow](.github/workflows/release.yml) does the rest:
+
+1. It checks that the tag is the version in `Cargo.toml`.
+2. It builds each platform on a runner of that platform, and pushes
+   each by its digest, with no tag.
+3. Once both are pushed, it joins them into one image and tags it with
+   the version and `latest`.
+
+No secret is stored in this repository. The registry repository lists
+this GitHub repository as a trusted publisher, so each job proves to
+`identity.diverge.network` which repository it runs in, and is given a
+token for the registry that lasts an hour.
+
+The run's summary states the image's digest, which is what an agent
+template names.
