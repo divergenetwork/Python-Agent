@@ -30,13 +30,14 @@ The full JSON Schema is in the image's document,
 
 ## What the script sees
 
-Three names are defined before the source runs:
+Four names are defined before the source runs:
 
 | name | holds |
 |---|---|
 | `input` | The conversation so far: every chunk said, and each user message as a list of MCP content blocks. This turn's message is last. |
 | `tools` | The tools the agent is served, listed anew before every run of the script. |
 | `resources` | The resources the agent is served, listed the same way. |
+| `decision` | The structured decision the run is for, or `None` on a chat run. See "Structured decisions" below. |
 
 ## What the script answers
 
@@ -54,7 +55,38 @@ makes every call of the turn at once, and runs the script again with
 the answers at the end of `input`. A turn that calls nothing ends the
 run, unless a message arrived meanwhile.
 
-The agent takes chat only. It makes no structured decisions.
+## Structured decisions
+
+The agent takes structured decisions as well as chat. On a decision's
+run:
+
+- `decision` holds the decision: its `key`, its `content` and its
+  `questions`. On a chat run it is `None`, which is how a script tells
+  the two apart.
+- `input` holds only that run's own turns: empty at first, then what
+  the script said and what its tools answered. A decision is not part
+  of the conversation, and the chat history is neither read nor
+  changed.
+- The script answers by saying one `structured_decisions_response`
+  chunk, with an answer for every question by its id:
+
+  ```json
+  {"type": "structured_decisions_response", "decisions": {
+    "q1": {"noul": 0.25},
+    "q2": {"probabilities": {"red": 0.7, "blue": 0.3}},
+    "q3": {"probabilities": [0.1, 0.2, 0.7]}
+  }}
+  ```
+
+  A `noul` is answered with a number, a `choice` with one probability
+  for each option's `value`, and a `score` with one probability for
+  each level, in order.
+- The script may call tools first, over several turns. The turn that
+  answers ends the run.
+
+The run ends with a fatal notification, and no answer, when a turn
+neither answers nor calls a tool, answers and calls a tool at once,
+answers twice, or gives an answer that does not fit the questions.
 
 [`HARNESS.md`](HARNESS.md) states the whole contract: how the source
 is run, how a failure is reported, and what is kept between runs.

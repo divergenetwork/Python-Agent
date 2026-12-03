@@ -25,5 +25,5 @@ use diverge_sdk::provider::endpoints::containers::agents::run::server::response:
 /// Run the script once, and read what it answered.
 pub async fn run(feed: &Feed<'_>) -> Result<Vec<AgenticLoopChunk>, Error> {
     let envelope = invoke(feed).await?;
-    output(envelope)
+    output(envelope, feed.decision.is_some())
 }

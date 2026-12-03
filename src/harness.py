@@ -2,8 +2,8 @@
 #
 # Written to disk by the container at registration and run as
 # `python3 harness.py agent.py` every turn, with one JSON object on
-# stdin — `{"input": [...], "tools": [...], "resources": [...]}` —
-# and one JSON envelope as the LAST line of stdout:
+# stdin — `{"input": [...], "tools": [...], "resources": [...],
+# "decision": {...} or null}` — and one JSON envelope as the LAST line of stdout:
 # `{"eval": <the last expression's value, or null>, "stdout": <what
 # the script printed>}`.
 #
@@ -12,10 +12,12 @@
 # statement is a bare expression that expression is split off, the
 # rest is exec'd and it is eval'd — so `main()` on the last line makes
 # the call's return value the turn. Everything runs in one globals
-# dict with three names the script did not define: `input`, the whole
+# dict with four names the script did not define: `input`, the whole
 # conversation in its stored form — chunk objects, and each user
-# message as an array of MCP content blocks; `tools`, the MCP tools; and
-# `resources`, the MCP resources — both as listed this very turn.
+# message as an array of MCP content blocks; `tools`, the MCP tools;
+# `resources`, the MCP resources — both as listed this very turn; and
+# `decision`, the structured decision the run is for, or `None` on a
+# chat run. On a decision's run `input` is that run's own turns alone.
 #
 # stdin is read to its end BEFORE anything else runs and before
 # anything is written, so the container can feed it whole without a
@@ -52,6 +54,7 @@ scope = {
     "input": feed["input"],
     "tools": feed["tools"],
     "resources": feed["resources"],
+    "decision": feed.get("decision"),
 }
 result = None
 if tree.body and isinstance(tree.body[-1], ast.Expr):

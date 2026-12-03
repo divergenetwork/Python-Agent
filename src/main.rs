@@ -166,7 +166,10 @@ async fn serve() {
         .expect("the server stopped unexpectedly");
 }
 
-/// `POST /run`: the loop.
+/// `POST /run`: the loop, of a chat run or of a structured
+/// decision's. A decision's run takes no history and no queue: see
+/// [`r#loop::decide`]. What follows is the chat run's, and the claim,
+/// the first item and the stream are both kinds'.
 ///
 /// Prepares everything the loop needs, starts it, and pulls its FIRST
 /// item before answering — the messages' user parts, said before the
@@ -193,21 +196,6 @@ async fn run(
     State(client): State<Arc<Client>>,
     Json(request): Json<run_endpoint::request::Request>,
 ) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
-    // The run is a chat run, or it is refused: this agent's image
-    // declares no structured decisions, so a decision is never taken.
-    // Refused before anything is claimed, so nothing is to undo.
-    let request = match request {
-        run_endpoint::request::Request::Chat { messages } => enqueue::request::Request { messages },
-        run_endpoint::request::Request::StructuredDecisions(_) => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({
-                    "kind": "content",
-                    "error": "structured decisions are not supported by this agent",
-                })),
-            ));
-        }
-    };
     if !registration::registered() {
         return Err((
             StatusCode::CONFLICT,
@@ -221,9 +209,10 @@ async fn run(
     // waited for while they are prepared, however long that takes. A
     // failure is a real error, the status and the reason, and the
     // next run prepares again.
-    if let Err(error) = registration::prepared(&client).await {
-        return Err((error.status(), Json(error.message())));
-    }
+    let prepared = match registration::prepared(&client).await {
+        Ok(prepared) => prepared,
+        Err(error) => return Err((error.status(), Json(error.message()))),
+    };
     // Not a refusal of the kind below: the running loop owns the
     // queue, and this ask changes nothing.
     let Some(claim) = Claim::take() else {
@@ -234,6 +223,19 @@ async fn run(
                 "error": "a run is in progress",
             })),
         ));
+    };
+    // A structured decision's run, or a chat run: what is prepared,
+    // and which loop it is, is by that. The history is a chat run's
+    // alone, so a decision's run opens no database and no queue.
+    let messages = match request {
+        run_endpoint::request::Request::Chat { messages } => messages,
+        run_endpoint::request::Request::StructuredDecisions(decision) => {
+            let items = match r#loop::decide(&client, decision).await {
+                Ok(items) => items,
+                Err(error) => return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(error.message()))),
+            };
+            return stream(claim, None, prepared, items.boxed()).await;
+        }
     };
     let generation = QUEUE.open().await;
 
@@ -268,7 +270,7 @@ async fn run(
         },
     };
 
-    if request.messages.is_empty() || request.messages.iter().any(|message| message.content.is_empty()) {
+    if messages.is_empty() || messages.iter().any(|message| message.content.is_empty()) {
         return Err(refuse(
             generation,
             StatusCode::BAD_REQUEST,
@@ -280,13 +282,30 @@ async fn run(
         .await);
     }
 
-    let mut items = match r#loop::r#loop(&client, continuation, request.messages, generation).await {
+    let items = match r#loop::r#loop(&client, continuation, messages, generation).await {
         Ok(items) => items,
         Err(error) => {
             return Err(refuse(generation, StatusCode::INTERNAL_SERVER_ERROR, error.message()).await);
         }
     };
+    stream(claim, Some(pool), prepared, items.boxed()).await
+}
 
+/// The loop's items as the answer to `/run`: the first item decides
+/// the status, and the rest is the stream.
+///
+/// `pool` is where a chat run's history is saved; a decision's run
+/// has none, and yields no history. `prepared` is how the agent's
+/// requirements were prepared, where this is the run that says so:
+/// it is said as a notification, not fatal, right after the first
+/// chunk, so that the agent's log states whether its packages were
+/// installed or unpacked from the cache.
+async fn stream(
+    claim: Claim,
+    pool: Option<sqlx::PgPool>,
+    prepared: Option<packages::Outcome>,
+    mut items: futures_util::stream::BoxStream<'static, Result<Item, r#loop::Error>>,
+) -> Result<Sse<impl Stream<Item = Result<Event, Infallible>>>, Refusal> {
     // The first item decides. Pulled here, before the status is
     // chosen: an error is the status; a chunk is the stream's first
     // event; a rest is saved like any other; nothing at all is an
@@ -296,10 +315,9 @@ async fn run(
         None => None,
         Some(Ok(Item::Chunk(chunk))) => Some(chunk),
         Some(Ok(Item::Rest(history))) => {
-            if let Err(error) = history.save(&pool).await {
+            if let Err(error) = rest(pool.as_ref(), history).await {
                 return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(error.message())));
             }
-            history::remember(Some(history)).await;
             None
         }
         Some(Err(error)) => {
@@ -314,17 +332,22 @@ async fn run(
         if let Some(chunk) = first {
             yield Ok(event(&chunk));
         }
+        if let Some(prepared) = prepared {
+            yield Ok(event(&notification(serde_json::json!({
+                "kind": "requirements",
+                "prepared": prepared.name(),
+            }), false)));
+        }
         while let Some(item) = items.next().await {
             match item {
                 Ok(Item::Chunk(chunk)) => {
                     yield Ok(event(&chunk));
                 }
                 Ok(Item::Rest(history)) => {
-                    if let Err(error) = history.save(&pool).await {
+                    if let Err(error) = rest(pool.as_ref(), history).await {
                         yield Ok(event(&notification(error.message(), true)));
                         return;
                     }
-                    history::remember(Some(history)).await;
                 }
                 Err(error) => {
                     yield Ok(event(&notification(error.message(), true)));
@@ -333,6 +356,17 @@ async fn run(
             }
         }
     }))
+}
+
+/// The history at rest, saved and remembered. A run with no `pool`
+/// keeps no history, and yields none.
+async fn rest(pool: Option<&sqlx::PgPool>, history: Continuation) -> Result<(), continuation::Error> {
+    let Some(pool) = pool else {
+        return Ok(());
+    };
+    history.save(pool).await?;
+    history::remember(Some(history)).await;
+    Ok(())
 }
 
 /// `POST /register`: the `arguments`, the agent, once, for the container's life —

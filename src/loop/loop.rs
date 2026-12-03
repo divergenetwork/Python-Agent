@@ -6,10 +6,12 @@ use diverge_sdk::container_proxy::inside::agent::run::request::Message;
 use diverge_sdk::provider::endpoints::containers::agents::run::server::response::{
     AgenticLoopChunk, ToolResponseChunk, user_parts,
 };
+use diverge_sdk::shared::containers::structured_decisions::Decision;
 use futures_util::stream::FuturesUnordered;
 use futures_util::{Stream, StreamExt as _};
-use rmcp::model::{CallToolRequestParams, ContentBlock};
+use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock};
 use rmcp::{Peer, RoleClient};
+use tokio::task::JoinHandle;
 
 use super::{Error, Item};
 use crate::continuation::{Continuation, ContinuationItem};
@@ -140,7 +142,7 @@ pub async fn r#loop(
                 yield Ok(Item::Chunk(chunk));
             }
         }
-        let mut turn = match self::turn(&peer, &items).await {
+        let mut turn = match self::turn(&peer, &items, None).await {
             Ok(turn) => turn,
             Err(error) => {
                 yield Err(error);
@@ -163,18 +165,7 @@ pub async fn r#loop(
             // Every call at once, on its own task, before a single
             // chunk is yielded: the calls run while the answer that
             // made them is read.
-            let mut pending = FuturesUnordered::new();
-            for call in calls {
-                let peer = peer.clone();
-                pending.push(tokio::spawn(async move {
-                    let mut params = CallToolRequestParams::new(call.name);
-                    // Arguments that never became a JSON object are
-                    // sent as none; the tool's refusal comes back as
-                    // a tool response, which is the script's to read.
-                    params.arguments = serde_json::from_str(&call.arguments).ok();
-                    (call.id, peer.call_tool(params).await)
-                }));
-            }
+            let mut pending = dispatch(&peer, calls);
             for chunk in chunks {
                 yield Ok(Item::Chunk(chunk));
             }
@@ -249,7 +240,7 @@ pub async fn r#loop(
             // The next turn: fresh tools, fresh resources, the script
             // run again over the history — which carries the
             // conversation now, the prompts included.
-            turn = match self::turn(&peer, &items).await {
+            turn = match self::turn(&peer, &items, None).await {
                 Ok(turn) => turn,
                 Err(error) => {
                     yield Err(error);
@@ -260,17 +251,38 @@ pub async fn r#loop(
     }))
 }
 
+/// Every call of a turn sent at once, each on a task of its own: the
+/// call's id with what the tool answered, as each lands.
+pub(super) fn dispatch(
+    peer: &Peer<RoleClient>,
+    calls: Vec<Call>,
+) -> FuturesUnordered<JoinHandle<(String, Result<CallToolResult, rmcp::ServiceError>)>> {
+    let pending = FuturesUnordered::new();
+    for call in calls {
+        let peer = peer.clone();
+        pending.push(tokio::spawn(async move {
+            let mut params = CallToolRequestParams::new(call.name);
+            // Arguments that never became a JSON object are
+            // sent as none; the tool's refusal comes back as
+            // a tool response, which is the script's to read.
+            params.arguments = serde_json::from_str(&call.arguments).ok();
+            (call.id, peer.call_tool(params).await)
+        }));
+    }
+    pending
+}
+
 /// One turn, run and checked: the script's chunks, and the calls
 /// among them.
-struct Turn {
+pub(super) struct Turn {
     /// What the script answered, in its order.
-    chunks: Vec<AgenticLoopChunk>,
+    pub(super) chunks: Vec<AgenticLoopChunk>,
     /// The tool calls in it, coalesced by id, every name known.
-    calls: Vec<Call>,
+    pub(super) calls: Vec<Call>,
 }
 
 /// One tool call the script made.
-struct Call {
+pub(super) struct Call {
     /// The call's id, the script's own.
     id: String,
     /// The tool, by name.
@@ -288,7 +300,15 @@ struct Call {
 /// adjacency. Every call's name is then looked up in the very list
 /// the script was fed; one it does not carry is
 /// [`Error::UnknownTool`], and nothing of the turn goes out.
-async fn turn(peer: &Peer<RoleClient>, items: &[ContinuationItem]) -> Result<Turn, Error> {
+///
+/// `decision` is the structured decision the run is for, on a
+/// decision's run, and none on a chat run: the script is handed it,
+/// and may answer it.
+pub(super) async fn turn(
+    peer: &Peer<RoleClient>,
+    items: &[ContinuationItem],
+    decision: Option<&Decision>,
+) -> Result<Turn, Error> {
     let (tools, resources) =
         futures_util::future::join(peer.list_all_tools(), peer.list_all_resources()).await;
     let tools = tools.map_err(Error::ListTools)?;
@@ -298,6 +318,7 @@ async fn turn(peer: &Peer<RoleClient>, items: &[ContinuationItem]) -> Result<Tur
         input: items,
         tools: &tools,
         resources: &resources,
+        decision,
     })
     .await?;
 
@@ -339,7 +360,7 @@ async fn turn(peer: &Peer<RoleClient>, items: &[ContinuationItem]) -> Result<Tur
 /// Notifications say nothing the conversation replays, and are not
 /// kept. The kinds a script may not say never reach here — the run
 /// refused them — and the arms are for the match's completeness.
-fn accumulate(turn: &mut Vec<AgenticLoopChunk>, chunk: &AgenticLoopChunk) {
+pub(super) fn accumulate(turn: &mut Vec<AgenticLoopChunk>, chunk: &AgenticLoopChunk) {
     if matches!(
         chunk,
         AgenticLoopChunk::Usage(_)
@@ -363,7 +384,7 @@ fn accumulate(turn: &mut Vec<AgenticLoopChunk>, chunk: &AgenticLoopChunk) {
 /// The history stores what was said, not where it came from. (A
 /// chunk's `parent_tool_call_id` is left alone: that is structure —
 /// which thread said it — not provenance; this loop never sets it.)
-fn strip(chunk: &mut AgenticLoopChunk) {
+pub(super) fn strip(chunk: &mut AgenticLoopChunk) {
     match chunk {
         AgenticLoopChunk::AssistantReasoning(chunk) => {
             chunk.inner.meta = None;

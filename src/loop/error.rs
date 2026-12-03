@@ -43,6 +43,34 @@ pub enum Error {
     /// The task carrying a tool call died before answering.
     #[error("a tool call's task died: {0}")]
     Join(tokio::task::JoinError),
+
+    /// On a structured decision's run, a turn that neither answered
+    /// the decision nor called a tool: the script has nothing more to
+    /// read, so no later turn would answer.
+    #[error("the script neither answered the decision nor called a tool")]
+    Unanswered,
+
+    /// On a structured decision's run, a turn with more than one
+    /// answer. A decision is answered once.
+    #[error("the script answered the decision more than once")]
+    Answers,
+
+    /// On a structured decision's run, a turn that answered and
+    /// called a tool: the answer ends the run, and the call's answer
+    /// would be read by nothing.
+    #[error("the script answered the decision and called a tool in one turn")]
+    AnsweredAndCalled,
+
+    /// On a structured decision's run, an answer that does not fit
+    /// the decision's questions.
+    #[error("the script's answer does not fit question `{question}`: {reason}")]
+    Unfit {
+        /// The question, by id; or the id answered, where the
+        /// decision has no such question.
+        question: String,
+        /// Why it does not fit.
+        reason: &'static str,
+    },
 }
 
 impl Error {
@@ -76,6 +104,23 @@ impl Error {
             Error::Join(error) => serde_json::json!({
                 "kind": "join",
                 "error": error.to_string(),
+            }),
+            Error::Unanswered => serde_json::json!({
+                "kind": "unanswered",
+                "error": self.to_string(),
+            }),
+            Error::Answers => serde_json::json!({
+                "kind": "answers",
+                "error": self.to_string(),
+            }),
+            Error::AnsweredAndCalled => serde_json::json!({
+                "kind": "answered_and_called",
+                "error": self.to_string(),
+            }),
+            Error::Unfit { question, reason } => serde_json::json!({
+                "kind": "unfit",
+                "question": question,
+                "error": reason,
             }),
         };
         serde_json::json!({

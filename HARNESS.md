@@ -127,12 +127,44 @@ kinds — `assistant_reasoning`, `assistant_text_content`,
 `assistant_tool_call`, `assistant_refusal` — plus `notification`.
 Never `user`, `usage` or `tool_response`: the delivered messages,
 the accounting and the tools' answers are the container's to say.
-Nor `user_structured_decisions` or `structured_decisions_response`:
-this agent makes no structured decisions.
+Nor `user_structured_decisions`, ever; nor
+`structured_decisions_response` on a chat run, which has no decision
+to answer. On a decision's run it is the answer: see below.
 One forbidden chunk refuses the whole output. An empty array is a
 turn that said nothing: no rest, and the queue's last look. The
 script may return its chunks (last expression) or print them; the
 return wins when it is anything but `None`.
+
+## A structured decision's run
+
+`/run` with a decision starts `loop/decision.rs`, not the chat loop.
+The decision is said back first, one `user_structured_decisions`
+chunk. The script is fed a fourth name, `decision` (`{key, content,
+questions}`; `None` on a chat run), and `input` is this run's own
+turns alone: empty, then the script's chunks and its tools' answers.
+No continuation is loaded or saved, no database is opened, and the
+queue stays closed.
+
+Each turn is checked whole before any of it is yielded; all under
+`{kind: "loop", error: {…}}`:
+
+- more than one `structured_decisions_response` → `answers`;
+- an answer and a tool call in one turn → `answered_and_called`;
+- neither → `unanswered`;
+- an answer that does not fit → `unfit {question, error}`: every
+  question answered and no other id; a noul with `{noul}`; a choice
+  with one probability per option value; a score with one per level.
+  The numbers themselves are not checked.
+
+Tool calls go out as on a chat run. The turn that answers ends the
+stream.
+
+## The requirements' outcome is said once
+
+The first run after a start, chat or decision, says one non-fatal
+notification right after its first chunk: `{kind: "requirements",
+prepared: "installed" | "unpacked" | "checked" | "updated" |
+"kept"}`. An agent with no requirements says none.
 
 ## What the script is fed
 

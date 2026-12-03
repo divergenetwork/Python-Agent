@@ -11,13 +11,16 @@ use super::{Envelope, Error};
 /// chunks instead of returning them — and nothing printed is
 /// [`NoOutput`](Error::NoOutput). The value must be a JSON array of
 /// chunks, and every chunk must be one the script is allowed to say:
-/// the six assistant kinds and notifications. A `user`, `usage`,
-/// `tool_response` or structured decisions chunk anywhere in it is
+/// the six assistant kinds and notifications, and, where `deciding`,
+/// on a structured decision's run, a `structured_decisions_response`,
+/// which is the decision's answer. A `user`, `usage` or
+/// `tool_response` chunk anywhere in it, the decision said back, or
+/// an answer on a chat run, which has no decision to answer, is
 /// [`Forbidden`](Error::Forbidden), the whole output refused — the
 /// script may call tools, and only call them; the answers, the
 /// delivered messages and the accounting are the container's to
 /// say. An empty array is a valid turn that said nothing.
-pub fn output(envelope: Envelope) -> Result<Vec<AgenticLoopChunk>, Error> {
+pub fn output(envelope: Envelope, deciding: bool) -> Result<Vec<AgenticLoopChunk>, Error> {
     let value = if envelope.eval.is_null() {
         let printed = envelope.stdout.trim();
         if printed.is_empty() {
@@ -32,7 +35,7 @@ pub fn output(envelope: Envelope) -> Result<Vec<AgenticLoopChunk>, Error> {
         serde_path_to_error::deserialize(value).map_err(Error::Deserialize)?;
 
     for (index, chunk) in chunks.iter().enumerate() {
-        if let Some(kind) = forbidden(chunk) {
+        if let Some(kind) = forbidden(chunk, deciding) {
             return Err(Error::Forbidden { index, kind });
         }
     }
@@ -40,7 +43,7 @@ pub fn output(envelope: Envelope) -> Result<Vec<AgenticLoopChunk>, Error> {
 }
 
 /// The kind a chunk may not be, if it is one.
-fn forbidden(chunk: &AgenticLoopChunk) -> Option<&'static str> {
+fn forbidden(chunk: &AgenticLoopChunk, deciding: bool) -> Option<&'static str> {
     match chunk {
         AgenticLoopChunk::UserTextContent(_) => Some("user_text_content"),
         AgenticLoopChunk::UserImageContent(_) => Some("user_image_content"),
@@ -48,6 +51,7 @@ fn forbidden(chunk: &AgenticLoopChunk) -> Option<&'static str> {
         AgenticLoopChunk::UserResource(_) => Some("user_resource"),
         AgenticLoopChunk::UserResourceLink(_) => Some("user_resource_link"),
         AgenticLoopChunk::UserStructuredDecisions(_) => Some("user_structured_decisions"),
+        AgenticLoopChunk::StructuredDecisionsResponse(_) if deciding => None,
         AgenticLoopChunk::StructuredDecisionsResponse(_) => Some("structured_decisions_response"),
         AgenticLoopChunk::Usage(_) => Some("usage"),
         AgenticLoopChunk::ToolResponse(_) => Some("tool_response"),

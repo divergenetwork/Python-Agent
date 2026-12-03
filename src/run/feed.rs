@@ -1,11 +1,12 @@
 //! What the script is given.
 
+use diverge_sdk::shared::containers::structured_decisions::Decision;
 use rmcp::model::{Resource, Tool};
 use serde::Serialize;
 
 use crate::continuation::ContinuationItem;
 
-/// The harness's stdin: one JSON object, the three globals the script
+/// The harness's stdin: one JSON object, the four globals the script
 /// reads.
 ///
 /// `input` is the history in its stored form — chunk objects and
@@ -22,4 +23,10 @@ pub struct Feed<'a> {
     pub tools: &'a [Tool],
     /// The resources the caller's servers offer, this turn.
     pub resources: &'a [Resource],
+    /// The structured decision the run is for: its `key`, its
+    /// `content` and its `questions`. `null` on a chat run, which is
+    /// how a script knows which of the two it is in. On a decision's
+    /// run `input` is that run's own turns alone, and not the
+    /// conversation.
+    pub decision: Option<&'a Decision>,
 }

@@ -459,13 +459,30 @@
       "file": true
     }
   },
-  "structured_decisions": false
+  "structured_decisions": {
+    "prompt_modalities": {
+      "image": true,
+      "audio": true,
+      "file": true
+    },
+    "instruction_modalities": {
+      "image": true,
+      "audio": true,
+      "file": true
+    },
+    "choice_modalities": {
+      "image": true,
+      "audio": true,
+      "file": true
+    }
+  }
 }
 ---
 # Python
 
 An agent container running the arguments' Python source on every
 turn against the conversation and the caller's tool and resource
-lists; no model.
+lists; no model. It takes chat, and structured decisions: on a
+decision's run the source is handed the decision, and answers it.
 
 Credentials: none.
