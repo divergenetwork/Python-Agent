@@ -143,8 +143,8 @@ diverge run images build '{"provider": <provider identity>,
 
 The digest is what an agent template names as its image.
 
-The crate takes the Diverge SDK by git at a pinned commit, so the
-build needs the network.
+The crate takes the Diverge SDK from crates.io, so the build needs
+the network.
 
 ## Releasing
 

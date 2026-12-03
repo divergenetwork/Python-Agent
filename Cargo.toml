@@ -10,10 +10,10 @@ homepage = "https://diverge.network"
 publish = false
 
 [dependencies]
-# The Diverge SDK, by git at a pinned commit: the vocabulary — the
+# The Diverge SDK, from crates.io: the vocabulary — the
 # chunks — and the proxy beside this program — the request, the
 # chunks' way out, the MCP session, the database. Bump deliberately.
-diverge-sdk = { git = "https://github.com/divergenetwork/Diverge.git", rev = "e7191d99c90f2833b8e1f1f0df9295707ddf2780" }
+diverge-sdk = { version = "1.0.2" }
 # The loop's door: an HTTP server on the loopback the proxy forwards
 # to — `/run` as server-sent events, the queue's two verbs, the
 # schema. Default features carry the JSON extractor and the HTTP/1
