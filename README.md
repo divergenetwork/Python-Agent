@@ -156,6 +156,12 @@ A release is run by hand: on GitHub, under Actions, choose the
 workflow". The version released is the `version` in `Cargo.toml`, so to
 release a new one, change it there and commit first.
 
+The release also tells the registry which version of Diverge the image
+is built for: the version of the `diverge-sdk` dependency in
+`Cargo.toml`. The dependency must name one version, as `"1.0.2"` or
+`{ version = "1.0.2" }` do: a range, or a `git` or `path` dependency
+with no version, stops the run before the build.
+
 What a run does:
 
 1. Reads the version, and checks that this repository may publish

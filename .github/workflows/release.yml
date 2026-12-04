@@ -13,6 +13,16 @@
 #   taken by every release: the tag then names the new image, and the
 #   old one is still there by its digest.
 #
+# THE VERSION OF DIVERGE IT IS BUILT FOR
+#
+#   The image's manifest is stated, at the registry, as built for the
+#   version of the Diverge SDK `Cargo.toml` depends on:
+#   `.github/scripts/diverge_version.py` reads it. It is read first, so
+#   a `Cargo.toml` it cannot read stops the run before the build, and
+#   stated last, of the image just tagged. A version Diverge has not
+#   released is refused by the registry, and fails the run with the
+#   image published and no version stated.
+#
 # HOW IT SIGNS IN: NO SECRET
 #
 #   The registry repository lists this GitHub repository as a publisher.
@@ -81,6 +91,7 @@ jobs:
       id-token: write
     outputs:
       version: ${{ steps.read.outputs.version }}
+      diverge: ${{ steps.diverge.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       - id: read
@@ -92,6 +103,13 @@ jobs:
             echo "::error::Cargo.toml states no version of the form 1.2.3"
             exit 1
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - id: diverge
+        name: Read the version of Diverge it is built for
+        run: |
+          set -euo pipefail
+          version=$(python3 .github/scripts/diverge_version.py ".")
+          echo "Built for Diverge $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # Signed in here, and an upload begun and abandoned, for nothing
       # but to fail now, before a long build, where the registry
@@ -210,4 +228,22 @@ jobs:
             echo '```json'
             echo "{\"digest\": \"$digest\", \"references\": [{\"registry\": \"$REGISTRY\", \"name\": \"$NAMESPACE/$IMAGE\"}]}"
             echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: State the version of Diverge it is built for
+        env:
+          DIGEST: ${{ steps.index.outputs.digest }}
+          DIVERGE: ${{ needs.version.outputs.diverge }}
+        run: |
+          set -euo pipefail
+          basic=$(jq --raw-output --arg registry "$REGISTRY" '.auths[$registry].auth' ~/.docker/config.json)
+          address="https://$REGISTRY/namespaces/$NAMESPACE/repositories/$IMAGE/manifests/$DIGEST"
+          status=$(curl --silent --show-error --output /tmp/stated.json --write-out '%{http_code}' --request PATCH --header "Authorization: Basic $basic" --header "Content-Type: application/json" --data "$(jq --null-input --compact-output --arg version "$DIVERGE" '{diverge_version: $version}')" "$address")
+          if [ "$status" != "200" ]; then
+            echo "::error::registry.diverge.network would not state $DIGEST as built for Diverge $DIVERGE ($status): $(cat /tmp/stated.json)"
+            exit 1
+          fi
+          echo "Stated as built for Diverge $(jq --raw-output .diverge_version /tmp/stated.json)"
+          {
+            echo
+            echo "Built for **Diverge $DIVERGE**, as the registry now states of it."
           } >> "$GITHUB_STEP_SUMMARY"
