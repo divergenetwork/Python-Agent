@@ -148,7 +148,7 @@ the network.
 
 ## Releasing
 
-The image is published at `registry.diverge.network/diverge/python-agent`,
+The image is published at [`registry.diverge.network/diverge/python-agent`](https://diverge.network/registry/diverge/python-agent),
 built for `linux/amd64` and `linux/arm64`.
 
 A release is run by hand: on GitHub, under Actions, choose the
