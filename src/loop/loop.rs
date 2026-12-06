@@ -363,8 +363,7 @@ pub(super) async fn turn(
 pub(super) fn accumulate(turn: &mut Vec<AgenticLoopChunk>, chunk: &AgenticLoopChunk) {
     if matches!(
         chunk,
-        AgenticLoopChunk::Usage(_)
-            | AgenticLoopChunk::Notification(_)
+        AgenticLoopChunk::Notification(_)
             | AgenticLoopChunk::UserTextContent(_)
             | AgenticLoopChunk::UserImageContent(_)
             | AgenticLoopChunk::UserAudioContent(_)
@@ -426,9 +425,6 @@ pub(super) fn strip(chunk: &mut AgenticLoopChunk) {
             chunk.meta = None;
         }
         AgenticLoopChunk::StructuredDecisionsResponse(chunk) => {
-            chunk.meta = None;
-        }
-        AgenticLoopChunk::Usage(chunk) => {
             chunk.meta = None;
         }
         AgenticLoopChunk::Notification(chunk) => {

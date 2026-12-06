@@ -13,13 +13,13 @@ use super::{Envelope, Error};
 /// chunks, and every chunk must be one the script is allowed to say:
 /// the six assistant kinds and notifications, and, where `deciding`,
 /// on a structured decision's run, a `structured_decisions_response`,
-/// which is the decision's answer. A `user`, `usage` or
-/// `tool_response` chunk anywhere in it, the decision said back, or
-/// an answer on a chat run, which has no decision to answer, is
+/// which is the decision's answer. A `user` or `tool_response` chunk
+/// anywhere in it, the decision said back, or an answer on a chat
+/// run, which has no decision to answer, is
 /// [`Forbidden`](Error::Forbidden), the whole output refused — the
-/// script may call tools, and only call them; the answers, the
-/// delivered messages and the accounting are the container's to
-/// say. An empty array is a valid turn that said nothing.
+/// script may call tools, and only call them; the answers and the
+/// delivered messages are the container's to say. An empty array is
+/// a valid turn that said nothing.
 pub fn output(envelope: Envelope, deciding: bool) -> Result<Vec<AgenticLoopChunk>, Error> {
     let value = if envelope.eval.is_null() {
         let printed = envelope.stdout.trim();
@@ -53,7 +53,6 @@ fn forbidden(chunk: &AgenticLoopChunk, deciding: bool) -> Option<&'static str> {
         AgenticLoopChunk::UserStructuredDecisions(_) => Some("user_structured_decisions"),
         AgenticLoopChunk::StructuredDecisionsResponse(_) if deciding => None,
         AgenticLoopChunk::StructuredDecisionsResponse(_) => Some("structured_decisions_response"),
-        AgenticLoopChunk::Usage(_) => Some("usage"),
         AgenticLoopChunk::ToolResponse(_) => Some("tool_response"),
         AgenticLoopChunk::AssistantReasoning(_)
         | AgenticLoopChunk::AssistantTextContent(_)
