@@ -5,10 +5,10 @@
 //! pip downloads every package, and builds what has no wheel. One
 //! template may have a hundred agents, each a container of its own
 //! with the same requirements. So what pip installed is kept, whole,
-//! in the image's database, which every container of the image
-//! reaches, under a hash of the requirements; and an agent that finds
-//! its requirements there unpacks them and asks the network for
-//! nothing.
+//! in the compartment of the scope `image`, which every container of
+//! the image reaches, under a hash of the requirements; and an agent
+//! that finds its requirements there unpacks them and asks the
+//! network for nothing.
 //!
 //! [`prepare`] is the whole of it. [`key`] is the hash, [`store`] the
 //! tables, [`lock`] the lock, [`archive`] the packing and unpacking,
@@ -24,7 +24,7 @@ mod store;
 pub use error::Error;
 pub use key::Key;
 
-use diverge_sdk::container_proxy::inside::{Client, Database};
+use diverge_sdk::container_proxy::inside::{Client, Scope};
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 
@@ -90,7 +90,7 @@ pub async fn prepare(agent: &Agent, client: &Client) -> Result<(), Error> {
         return Ok(());
     }
     let key = Key::of(&agent.requirements);
-    let url = client.postgres_url(Database::Image);
+    let url = client.postgres_url(Scope::Image);
     // One connection for the tables and the states, and one for an
     // archive's transaction; the lock has its own.
     let pool = PgPoolOptions::new().max_connections(2).connect(&url).await?;

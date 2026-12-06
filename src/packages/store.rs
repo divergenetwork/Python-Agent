@@ -1,4 +1,4 @@
-//! The cache's two tables, in the image's database.
+//! The cache's two tables, in the compartment of the scope `image`.
 //!
 //! `requirements` has one row for each set cached: its key, which
 //! generation of its archive is the current one, and when it was last

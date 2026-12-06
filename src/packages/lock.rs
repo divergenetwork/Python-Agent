@@ -3,8 +3,8 @@
 use sqlx::{Connection as _, PgConnection};
 
 /// A lock on one set of requirements, across every container of the
-/// image: a session advisory lock of the image's database, on a
-/// connection of its own.
+/// image: a session advisory lock in the compartment of the scope
+/// `image`, on a connection of its own.
 ///
 /// The rules:
 ///

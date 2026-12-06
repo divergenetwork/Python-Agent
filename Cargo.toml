@@ -47,7 +47,8 @@ serde_path_to_error = "0.1.20"
 thiserror = "2.0.21"
 # The key a set of requirements is cached under.
 sha2 = "0.11.1"
-# The continuation's store, and the requirements' cache: the caller's
-# databases, through the proxy's loopback pgwire. `json` for the one
-# jsonb column the continuation keeps.
+# The continuation's store, and the requirements' cache: the
+# compartments of the scopes `instance` and `image`, through the
+# proxy's loopback pgwire. `json` for the one jsonb column the
+# continuation keeps.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "json"] }

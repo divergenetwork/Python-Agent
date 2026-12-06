@@ -20,8 +20,8 @@
 //! conversation and the caller's tool and resource lists, and reads
 //! what its last expression answers. Its tool calls go through the
 //! proxy's MCP server; the history it resumes from, and leaves
-//! behind, is one row in the caller's database, reached through the
-//! proxy's loopback pgwire.
+//! behind, is one row in the compartment of the scope `instance`,
+//! reached through the proxy's loopback pgwire.
 //!
 //! # Nothing of the proxy's before a request
 //!
@@ -30,8 +30,8 @@
 //! the server binds and waits, and the first thing to touch the
 //! proxy — the database, the MCP session — is `POST /run` itself.
 //! Registration itself touches the disk alone. The preparation it
-//! starts reaches the image's database, through the proxy that has
-//! just called `/register` and so is up. Making
+//! starts reaches the compartment of the scope `image`, through the
+//! proxy that has just called `/register` and so is up. Making
 //! the [`Client`] is no I/O.
 //!
 //! # What is an error, and what is not
@@ -240,7 +240,7 @@ async fn run(
 
     let pool = match sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
-        .connect(&client.postgres_url(diverge_sdk::container_proxy::inside::Database::Instance))
+        .connect(&client.postgres_url(diverge_sdk::container_proxy::inside::Scope::Instance))
         .await
     {
         Ok(pool) => pool,

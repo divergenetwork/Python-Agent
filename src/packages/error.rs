@@ -5,7 +5,8 @@ use axum::http::StatusCode;
 /// Why the agent's requirements are not in place.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// The image's database, where the cache is, failed.
+    /// The compartment of the scope `image`, where the cache is,
+    /// failed.
     #[error("the requirements' cache failed: {0}")]
     Database(#[from] sqlx::Error),
     /// The packages' directory could not be made or emptied.

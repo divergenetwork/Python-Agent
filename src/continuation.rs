@@ -13,7 +13,7 @@ use sqlx::PgPool;
 /// IS the `input` the script reads, so the stored form and the fed
 /// form are one form.
 ///
-/// # It lives in the caller's database
+/// # It lives in the compartment of the scope `instance`
 ///
 /// One row of one table, reached through the proxy's loopback pgwire:
 /// [`load`](Self::load) reads it when the loop starts — no row is a
