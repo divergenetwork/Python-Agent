@@ -452,6 +452,7 @@
   },
   "memory": 268435456,
   "disk": 1073741824,
+  "mode": "lazy",
   "chat": {
     "prompt_modalities": {
       "image": true,
