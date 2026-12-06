@@ -169,7 +169,8 @@ async fn serve() {
 /// `POST /run`: the loop, of a chat run or of a structured
 /// decision's. A decision's run takes no history and no queue: see
 /// [`r#loop::decide`]. What follows is the chat run's, and the claim,
-/// the first item and the stream are both kinds'.
+/// the first item and the stream are both kinds'. A run of the
+/// program's own is refused `400`: this agent never asks for one.
 ///
 /// Prepares everything the loop needs, starts it, and pulls its FIRST
 /// item before answering — the messages' user parts, said before the
@@ -225,7 +226,9 @@ async fn run(
     };
     // A structured decision's run, or a chat run: what is prepared,
     // and which loop it is, is by that. The history is a chat run's
-    // alone, so a decision's run opens no database and no queue.
+    // alone, so a decision's run opens no database and no queue. A
+    // run of the program's own is refused: this agent never asks for
+    // one.
     let messages = match request {
         run_endpoint::request::Request::Chat { messages } => messages,
         run_endpoint::request::Request::StructuredDecisions(decision) => {
@@ -234,6 +237,15 @@ async fn run(
                 Err(error) => return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(error.message()))),
             };
             return stream(claim, None, items.boxed()).await;
+        }
+        run_endpoint::request::Request::Autonomous => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "kind": "autonomous",
+                    "error": "this agent never asks for a run of its own",
+                })),
+            ));
         }
     };
     let generation = QUEUE.open().await;
