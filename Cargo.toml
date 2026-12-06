@@ -1,6 +1,6 @@
 [package]
 name = "python-agent"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 authors = ["Diverge <admin@diverge.network>"]
 description = "An agent container for Diverge that runs Python source given in its arguments on every turn, with no model"
@@ -13,7 +13,7 @@ publish = false
 # The Diverge SDK, from crates.io: the vocabulary — the
 # chunks — and the proxy beside this program — the request, the
 # chunks' way out, the MCP session, the database. Bump deliberately.
-diverge-sdk = { version = "1.0.2" }
+diverge-sdk = { version = "1.0.3" }
 # The loop's door: an HTTP server on the loopback the proxy forwards
 # to — `/run` as server-sent events, the queue's two verbs, the
 # schema. Default features carry the JSON extractor and the HTTP/1
