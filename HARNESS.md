@@ -44,7 +44,7 @@ next `/run`, which answers the failure if it fails again: `400
 said, and `500` for the cache, the archive, the disk, or pip failing
 to start.
 
-## The requirements are cached, in the image's database
+## The requirements are cached, in the compartment of the scope `image`
 
 Installed with `python3 -m pip install --user --no-cache-dir
 --break-system-packages name<op>version…`, `PYTHONUSERBASE` being
@@ -57,7 +57,8 @@ holds on Debian's guarded interpreter and on the official image's
 unguarded one alike.
 
 The directory is kept whole, as a gzipped tar cut into 4 MiB rows,
-in the `image` database, under the SHA-256 of the requirements:
+in the compartment of the scope `image`, under the SHA-256 of the
+requirements:
 `name<op>version` lines, names normalized as PEP 503 does, sorted,
 with the machine's architecture. Two tables, `requirements` (hash,
 generation, updated) and `requirements_chunks`.
@@ -125,8 +126,8 @@ A JSON array of `AgenticLoopChunk`s, and only the six assistant
 kinds — `assistant_reasoning`, `assistant_text_content`,
 `assistant_image_content`, `assistant_audio_content`,
 `assistant_tool_call`, `assistant_refusal` — plus `notification`.
-Never `user`, `usage` or `tool_response`: the delivered messages,
-the accounting and the tools' answers are the container's to say.
+Never `user` or `tool_response`: the delivered messages and the
+tools' answers are the container's to say.
 Nor `user_structured_decisions`, ever; nor
 `structured_decisions_response` on a chat run, which has no decision
 to answer. On a decision's run it is the answer: see below.
@@ -158,6 +159,11 @@ Each turn is checked whole before any of it is yielded; all under
 
 Tool calls go out as on a chat run. The turn that answers ends the
 stream.
+
+## No run of its own
+
+The agent never asks for a run of its own, so `/run` with `{"type":
+"autonomous"}` is refused `400 {kind: "autonomous", error}`.
 
 ## Nothing but the script speaks
 
@@ -209,7 +215,7 @@ another turn. The history keeps the assistant chunks with `_meta`
 stripped and fragments coalesced, and the tool responses; not
 notifications. One row, `continuation(id = 1, state jsonb)`.
 
-## No usage, no timeouts
+## No timeouts
 
-Nothing is sampled, so no `usage` chunk is ever produced. Nothing
-here times anything out: not pip, not the script, not a tool call.
+Nothing here times anything out: not pip, not the script, not a
+tool call.

@@ -97,8 +97,8 @@ Installing packages is the slow part of starting an agent, and it is
 all network. One template may have a hundred agents with the same
 requirements, so what pip installs is kept and shared.
 
-The cache is in the image's database, which every container of this
-image reaches. A set of requirements is kept under a hash of the
+The cache is in the compartment of the scope `image`, the Postgres
+database every container of this image reaches. A set of requirements is kept under a hash of the
 requirements themselves, sorted, so the order they are listed in does
 not matter.
 
