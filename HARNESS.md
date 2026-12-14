@@ -31,9 +31,9 @@ ceilings, not the agent's vocabulary).
 ## Registration answers, then the requirements are prepared
 
 `POST /register` writes `/var/lib/diverge-python/harness.py` and
-`agent.py`, holds the agent, and answers at once with the agent's
-dependencies, so the caller deploys them while the requirements are
-prepared. The disk failing is `500`; a second registration is `409`.
+`agent.py`, holds the agent, and answers at once, declaring no tools,
+so the caller deploys the tools the agent has while the requirements
+are prepared. The disk failing is `500`; a second registration is `409`.
 The handler runs under one lock.
 
 The preparation starts on a task of its own as the registration

@@ -14,8 +14,7 @@ The agent's template arguments:
 ```json
 {
   "python": "[{\"type\": \"assistant_text_content\", \"text\": \"hello\"}]",
-  "requirements": {"requests": {"operator": "==", "version": "2.32.3"}},
-  "dependencies": []
+  "requirements": {"requests": {"operator": "==", "version": "2.32.3"}}
 }
 ```
 
@@ -23,10 +22,17 @@ The agent's template arguments:
 |---|---|
 | `python` | The source, run as written on every turn. Required. |
 | `requirements` | Packages the source needs, each a name with one version constraint. Installed with pip once for every agent that lists the same ones, and cached: see "Requirements" below. Optional. |
-| `dependencies` | Tool containers the agent depends on, each a Diverge dependency tool template. The daemon deploys them and serves their tools to the script. Optional. |
 
 The full JSON Schema is in the image's document,
 [`.diverge/DIVERGE.md`](.diverge/DIVERGE.md).
+
+The arguments name no tools, and the agent declares none. It is given
+a tool on the daemon, by listing the tool's template on the agent's
+record:
+
+```bash
+diverge run agents edit '{"agent":{"name":"<agent>"},"patch":[{"op":"add","path":"/tools/<tool template id>","value":{}}]}'
+```
 
 ## What the script sees
 
@@ -120,7 +126,7 @@ cached set is used as it is, and the next agent to start checks
 again.
 
 The agent registers before any of this is done, so the tools it
-depends on are deployed while its packages are prepared. Its first
+has are deployed while its packages are prepared. Its first
 run waits for the packages. If the preparation fails, that run is
 answered with the reason, and the next run tries again.
 
@@ -158,8 +164,8 @@ release a new one, change it there and commit first.
 
 The release also tells the registry which version of Diverge the image
 is built for: the version of the `diverge-sdk` dependency in
-`Cargo.toml`. The dependency must name one version, as `"1.0.2"` or
-`{ version = "1.0.2" }` do: a range, or a `git` or `path` dependency
+`Cargo.toml`. The dependency must name one version, as `"1.0.4"` or
+`{ version = "1.0.4" }` do: a range, or a `git` or `path` dependency
 with no version, stops the run before the build.
 
 What a run does:

@@ -398,9 +398,8 @@ async fn register(
             ));
         }
     };
-    let dependencies = agent.dependencies.clone();
     match registration::register(agent, client).await {
-        Ok(()) => Ok((StatusCode::OK, Json(Response { dependencies, permissions: Vec::new() }))),
+        Ok(()) => Ok((StatusCode::OK, Json(Response { dependencies: Vec::new(), permissions: Vec::new() }))),
         Err(error) => Err((error.status(), Json(error.message()))),
     }
 }

@@ -5,12 +5,9 @@
 //! be, and every type here derives its JSON Schema so `--schema`
 //! can print it — [`schemars::schema_for!`] over [`Agent`] is the
 //! whole document, carried by the image's `/.diverge/DIVERGE.md`, the one
-//! place the proxy reads it from. One member is not this image's to
-//! define: `dependencies`, the tool containers the agent depends on,
-//! each a dependency tool template exactly as the SDK's
-//! `shared::containers::dependencies::Template` states one — its
-//! schema in `/.diverge/DIVERGE.md`, the list itself as the registration's
-//! answer.
+//! place the proxy reads it from. No member names a tool: the agent
+//! declares none, and the tools it is served are the ones its record
+//! lists on the daemon.
 //!
 //! No model. The agent IS the source: every turn runs it against the
 //! whole conversation, and what its last expression evaluates to is
@@ -21,8 +18,7 @@
 //!   this container is a Python agent by arrival.
 //! - `memory` and `disk`: ceilings are the container request's
 //!   business, set by whoever runs the container, not the agent's
-//!   vocabulary. (A tool the agent asks for under `dependencies` names
-//!   its own, which are that tool container's.)
+//!   vocabulary.
 //! - Any in-process reach back into the container: the script calls
 //!   tools only through the
 //!   `assistant_tool_call` chunks it emits, and reads the answers on
