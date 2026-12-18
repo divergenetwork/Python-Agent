@@ -24,7 +24,7 @@ axum = { version = "0.8.9" }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 # The MCP types the tool list, the resource list and the tool calls
 # are made of; the session itself is the container SDK's.
-rmcp = { version = "3.11.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "3.16.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 # The agent's JSON Schema, derived from the agent types for
 # `--schema`; `indexmap2` for the `requirements` map.
 schemars = { version = "1.2.3", features = ["indexmap2"] }
