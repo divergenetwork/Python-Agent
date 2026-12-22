@@ -141,24 +141,36 @@ return wins when it is anything but `None`.
 `/run` with a decision starts `loop/decision.rs`, not the chat loop.
 The decision is said back first, one `user_structured_decisions`
 chunk. The script is fed a fourth name, `decision` (`{key, content,
-questions}`; `None` on a chat run), and `input` is this run's own
-turns alone: empty, then the script's chunks and its tools' answers.
+questions}`, the oldest decision not yet answered; `None` on a chat
+run), and `input` is this run's own turns alone: empty, then the
+script's chunks, its tools' answers, and each decision taken later.
 No continuation is loaded or saved, no database is opened, and the
-queue stays closed.
+chat queue stays closed.
+
+The decisions' queue is the chat queue's twin, opened for the run:
+`/enqueue` with a decision joins it, and a decision is taken at the
+chat run's seams — after a turn's tool answers, and after a turn that
+calls nothing. Each decision taken is said back as its own
+`user_structured_decisions` chunk, and joins `input` as that chunk.
+After a call-less turn that leaves no decision unanswered, the look is
+the last, atomic: empty is closed, and the run ends.
 
 Each turn is checked whole before any of it is yielded; all under
 `{kind: "loop", error: {…}}`:
 
-- more than one `structured_decisions_response` → `answers`;
-- an answer and a tool call in one turn → `answered_and_called`;
-- neither → `unanswered`;
-- an answer that does not fit → `unfit {question, error}`: every
+- an answer with no `key` → `unkeyed`;
+- an answer whose `key` is no decision waiting → `unknown_key {key}`;
+- one decision answered twice → `answers {key}`;
+- every decision left answered, and a tool called → `answered_and_called`;
+- neither an answer nor a call, and no decision waiting in the queue →
+  `unanswered`;
+- an answer that does not fit → `unfit {key, question, error}`: every
   question answered and no other id; a noul with `{noul}`; a choice
   with one probability per option value; a score with one per level.
   The numbers themselves are not checked.
 
-Tool calls go out as on a chat run. The turn that answers ends the
-stream.
+Tool calls go out as on a chat run. A turn may answer several
+decisions, each by its key, in any order.
 
 ## No run of its own
 

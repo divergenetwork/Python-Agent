@@ -108,7 +108,7 @@ pub async fn r#loop(
     // age, polled or not — that leaves the queue open, accepting
     // messages for a loop that will never look. It carries the
     // run's number, so a close that runs late cannot touch the next.
-    let close = CloseOnDrop(generation);
+    let close = CloseOnDrop(&QUEUE, generation);
 
     // The MCP session: the proxy beside us, dialed by the client the
     // first time it is asked and held for the program's life.

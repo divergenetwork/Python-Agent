@@ -45,26 +45,44 @@ pub enum Error {
     Join(tokio::task::JoinError),
 
     /// On a structured decision's run, a turn that neither answered
-    /// the decision nor called a tool: the script has nothing more to
-    /// read, so no later turn would answer.
-    #[error("the script neither answered the decision nor called a tool")]
+    /// a decision nor called a tool, with no new decision waiting: the
+    /// script has nothing more to read, so no later turn would answer.
+    #[error("the script neither answered a decision nor called a tool")]
     Unanswered,
 
-    /// On a structured decision's run, a turn with more than one
-    /// answer. A decision is answered once.
-    #[error("the script answered the decision more than once")]
-    Answers,
+    /// On a structured decision's run, an answer with no `key`: an
+    /// answer names the decision it answers.
+    #[error("the script's answer carries no `key`: an answer names the decision it answers by its key")]
+    Unkeyed,
 
-    /// On a structured decision's run, a turn that answered and
-    /// called a tool: the answer ends the run, and the call's answer
-    /// would be read by nothing.
-    #[error("the script answered the decision and called a tool in one turn")]
+    /// On a structured decision's run, an answer whose `key` is no
+    /// decision the run has taken and not yet answered.
+    #[error("the script answered `{key}`, which is no decision waiting for an answer")]
+    UnknownKey {
+        /// The key the answer gave.
+        key: String,
+    },
+
+    /// On a structured decision's run, a turn with more than one
+    /// answer to one decision. A decision is answered once.
+    #[error("the script answered the decision `{key}` more than once")]
+    Answers {
+        /// The decision's key.
+        key: String,
+    },
+
+    /// On a structured decision's run, a turn that answered every
+    /// decision left and called a tool: nothing is left to answer, and
+    /// the call's answer would be read by nothing.
+    #[error("the script answered every decision and called a tool in one turn")]
     AnsweredAndCalled,
 
     /// On a structured decision's run, an answer that does not fit
-    /// the decision's questions.
-    #[error("the script's answer does not fit question `{question}`: {reason}")]
+    /// its decision's questions.
+    #[error("the script's answer to `{key}` does not fit question `{question}`: {reason}")]
     Unfit {
+        /// The decision's key.
+        key: String,
         /// The question, by id; or the id answered, where the
         /// decision has no such question.
         question: String,
@@ -109,16 +127,27 @@ impl Error {
                 "kind": "unanswered",
                 "error": self.to_string(),
             }),
-            Error::Answers => serde_json::json!({
+            Error::Unkeyed => serde_json::json!({
+                "kind": "unkeyed",
+                "error": self.to_string(),
+            }),
+            Error::UnknownKey { key } => serde_json::json!({
+                "kind": "unknown_key",
+                "key": key,
+                "error": self.to_string(),
+            }),
+            Error::Answers { key } => serde_json::json!({
                 "kind": "answers",
+                "key": key,
                 "error": self.to_string(),
             }),
             Error::AnsweredAndCalled => serde_json::json!({
                 "kind": "answered_and_called",
                 "error": self.to_string(),
             }),
-            Error::Unfit { question, reason } => serde_json::json!({
+            Error::Unfit { key, question, reason } => serde_json::json!({
                 "kind": "unfit",
+                "key": key,
                 "question": question,
                 "error": reason,
             }),

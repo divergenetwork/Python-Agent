@@ -83,7 +83,7 @@ use serde_json::Value;
 use crate::agent::Agent;
 use crate::claim::Claim;
 use crate::continuation::Continuation;
-use crate::queue::{Closed, QUEUE};
+use crate::queue::{Closed, DECISIONS, QUEUE};
 use crate::r#loop::Item;
 
 /// A refusal: the status, and a JSON reason.
@@ -232,7 +232,11 @@ async fn run(
     let messages = match request {
         run_endpoint::request::Request::Chat { messages } => messages,
         run_endpoint::request::Request::StructuredDecisions(decision) => {
-            let items = match r#loop::decide(&client, decision).await {
+            // The decisions' queue, opened for this run: further
+            // decisions join it by `/enqueue`. The loop's guard closes
+            // it however the run ends.
+            let generation = DECISIONS.open().await;
+            let items = match r#loop::decide(&client, decision, generation).await {
                 Ok(items) => items,
                 Err(error) => return Err((StatusCode::INTERNAL_SERVER_ERROR, Json(error.message()))),
             };
@@ -417,17 +421,31 @@ async fn register(
 /// closed the queue — or no run at all — is `409`
 /// `{"kind":"closed"}`, nothing accepted: the proxy keeps the batch
 /// and starts the next run on it.
+///
+/// A structured decision is the same, onto the decisions' queue: it
+/// joins a run a decision started, taken at that run's next seam and
+/// said back there. A chat run's decisions' queue is closed, and a
+/// decision run's chat queue is, so the other kind is `409`
+/// `{"kind":"closed"}` and waits at the proxy for the run's end.
 async fn enqueue(Json(request): Json<enqueue::request::Request>) -> Result<StatusCode, Refusal> {
-    if request.messages.is_empty() || request.messages.iter().any(|message| message.content.is_empty()) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "kind": "content",
-                "error": "a message needs content",
-            })),
-        ));
-    }
-    match QUEUE.enqueue(request.messages).await {
+    let accepted = match request {
+        enqueue::request::Request::Chat { messages } => {
+            if messages.is_empty() || messages.iter().any(|message| message.content.is_empty()) {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({
+                        "kind": "content",
+                        "error": "a message needs content",
+                    })),
+                ));
+            }
+            QUEUE.enqueue(messages).await
+        }
+        // A decision joins a run a decision started, as a chat
+        // message joins a chat run: taken at the run's seams.
+        enqueue::request::Request::StructuredDecisions(decision) => DECISIONS.enqueue(vec![decision]).await,
+    };
+    match accepted {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(Closed) => Err((
             StatusCode::CONFLICT,
@@ -477,4 +495,20 @@ fn notification(message: Value, is_fatal: bool) -> AgenticLoopChunk {
         message,
         meta: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no run, a decision finds its queue closed, `409`; a chat
+    /// with no content is refused `400` before anything is accepted.
+    #[tokio::test]
+    async fn enqueue_routes_each_kind_to_its_queue() {
+        let decision = serde_json::from_value(serde_json::json!({ "type": "structured_decisions", "key": "k", "content": [], "questions": [] })).expect("a decision");
+        let (status, Json(said)) = enqueue(Json(decision)).await.expect_err("no run");
+        assert_eq!((status, said["kind"].clone()), (StatusCode::CONFLICT, serde_json::json!("closed")));
+        let chat = serde_json::from_value(serde_json::json!({ "type": "chat", "messages": [] })).expect("a chat");
+        assert_eq!(enqueue(Json(chat)).await.expect_err("no content").0, StatusCode::BAD_REQUEST);
+    }
 }

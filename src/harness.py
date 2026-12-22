@@ -16,8 +16,9 @@
 # conversation in its stored form — chunk objects, and each user
 # message as an array of MCP content blocks; `tools`, the MCP tools;
 # `resources`, the MCP resources — both as listed this very turn; and
-# `decision`, the structured decision the run is for, or `None` on a
-# chat run. On a decision's run `input` is that run's own turns alone.
+# `decision`, the oldest structured decision of the run not yet
+# answered, or `None` on a chat run. On a decision's run `input` is
+# that run's own turns alone, and each decision taken after the first.
 #
 # stdin is read to its end BEFORE anything else runs and before
 # anything is written, so the container can feed it whole without a

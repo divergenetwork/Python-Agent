@@ -43,7 +43,7 @@ Four names are defined before the source runs:
 | `input` | The conversation so far: every chunk said, and each user message as a list of MCP content blocks. This turn's message is last. |
 | `tools` | The tools the agent is served, listed anew before every run of the script. |
 | `resources` | The resources the agent is served, listed the same way. |
-| `decision` | The structured decision the run is for, or `None` on a chat run. See "Structured decisions" below. |
+| `decision` | On a decision's run, the oldest decision not yet answered; `None` on a chat run. See "Structured decisions" below. |
 
 ## What the script answers
 
@@ -66,18 +66,24 @@ run, unless a message arrived meanwhile.
 The agent takes structured decisions as well as chat. On a decision's
 run:
 
-- `decision` holds the decision: its `key`, its `content` and its
-  `questions`. On a chat run it is `None`, which is how a script tells
-  the two apart.
+- `decision` holds the oldest decision not yet answered: its `key`,
+  its `content` and its `questions`. On a chat run it is `None`, which
+  is how a script tells the two apart.
 - `input` holds only that run's own turns: empty at first, then what
   the script said and what its tools answered. A decision is not part
   of the conversation, and the chat history is neither read nor
   changed.
-- The script answers by saying one `structured_decisions_response`
-  chunk, with an answer for every question by its id:
+- More decisions can arrive while the run is going, as chat messages
+  do on a chat run. Each joins `input` as a `user_structured_decisions`
+  chunk, carrying its `key`, `content` and `questions`, after the
+  turn's tool answers or after a turn that calls nothing.
+- The script answers a decision by saying one
+  `structured_decisions_response` chunk with the decision's `key`, and
+  an answer for every question by its id. One turn may answer several
+  decisions, in any order:
 
   ```json
-  {"type": "structured_decisions_response", "decisions": {
+  {"type": "structured_decisions_response", "key": "<the decision's key>", "decisions": {
     "q1": {"noul": 0.25},
     "q2": {"probabilities": {"red": 0.7, "blue": 0.3}},
     "q3": {"probabilities": [0.1, 0.2, 0.7]}
@@ -87,12 +93,14 @@ run:
   A `noul` is answered with a number, a `choice` with one probability
   for each option's `value`, and a `score` with one probability for
   each level, in order.
-- The script may call tools first, over several turns. The turn that
-  answers ends the run.
+- The script may call tools first, over several turns. The run ends
+  once every decision is answered and no other is waiting.
 
-The run ends with a fatal notification, and no answer, when a turn
-neither answers nor calls a tool, answers and calls a tool at once,
-answers twice, or gives an answer that does not fit the questions.
+The run ends with a fatal notification when a turn gives an answer
+with no `key` or with a key that is no decision waiting, answers a
+decision twice, gives an answer that does not fit the questions,
+answers every decision left and calls a tool at once, or neither
+answers nor calls a tool while no new decision is waiting.
 
 [`HARNESS.md`](HARNESS.md) states the whole contract: how the source
 is run, how a failure is reported, and what is kept between runs.
