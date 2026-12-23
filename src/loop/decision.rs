@@ -198,7 +198,7 @@ fn said(decision: &Decision) -> AgenticLoopChunk {
 }
 
 /// Whether the answers fit the questions. Nothing else checks this:
-/// the daemon keeps an answer as it is said. The rules:
+/// the civilization keeps an answer as it is said. The rules:
 ///
 /// 1. **Every question is answered, and nothing else is.** An answer
 ///    to no question of the decision's does not fit.

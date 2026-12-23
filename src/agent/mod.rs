@@ -7,7 +7,7 @@
 //! whole document, carried by the image's `/.diverge/DIVERGE.md`, the one
 //! place the proxy reads it from. No member names a tool: the agent
 //! declares none, and the tools it is served are the ones its record
-//! lists on the daemon.
+//! lists on the civilization.
 //!
 //! No model. The agent IS the source: every turn runs it against the
 //! whole conversation, and what its last expression evaluates to is

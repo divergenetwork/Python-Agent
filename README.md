@@ -27,7 +27,7 @@ The full JSON Schema is in the image's document,
 [`.diverge/DIVERGE.md`](.diverge/DIVERGE.md).
 
 The arguments name no tools, and the agent declares none. It is given
-a tool on the daemon, by listing the tool's template on the agent's
+a tool on the civilization, by listing the tool's template on the agent's
 record:
 
 ```bash
