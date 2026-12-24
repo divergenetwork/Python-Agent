@@ -2,7 +2,7 @@
 name = "python-agent"
 version = "1.0.4"
 edition = "2024"
-authors = ["Diverge <admin@diverge.network>"]
+authors = ["Objective Artificial Intelligence, Inc."]
 description = "An agent container for Diverge that runs Python source given in its arguments on every turn, with no model"
 license = "MIT"
 repository = "https://github.com/divergenetwork/Python-Agent"
