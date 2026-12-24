@@ -32,7 +32,7 @@
 # reports as the script raising.
 #
 # `os._exit(0)` at the end, not a return: nothing the script left
-# behind — an atexit hook, a civilization thread — may print after the
+# behind — an atexit hook, a daemon thread — may print after the
 # envelope, and the envelope must be the last line.
 
 import ast
