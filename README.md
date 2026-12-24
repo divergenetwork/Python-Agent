@@ -195,3 +195,7 @@ token for the registry that lasts an hour.
 
 The run's summary states the image's digest, which is what an agent
 template names.
+
+## License
+
+[MIT](LICENSE), © Objective Artificial Intelligence, Inc.
