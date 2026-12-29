@@ -7,10 +7,10 @@
 //! under [`DIR`], holds the agent, and answers. The rules of what
 //! comes after:
 //!
-//! 1. **The answer does not wait for the requirements.** The answer
-//!    carries the tools the agent depends on, and the caller deploys
-//!    them on it. So it is given at once, and the tools are deployed
-//!    while the requirements are prepared, and not after.
+//! 1. **The answer does not wait for the requirements.** The caller
+//!    deploys the agent's tools once it is answered. So it is given at
+//!    once, and the tools are deployed while the requirements are
+//!    prepared, and not after.
 //! 2. **The preparation starts at the registration**, on a task of
 //!    its own: see [`packages::prepare`].
 //! 3. **A run waits for it.** [`prepared`] is asked before a loop

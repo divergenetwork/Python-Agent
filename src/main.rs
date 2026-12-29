@@ -72,7 +72,6 @@ use axum::response::sse::{Event, Sse};
 use diverge_sdk::container_proxy::inside::Client;
 use diverge_sdk::container_proxy::inside::agent::enqueue;
 use diverge_sdk::container_proxy::inside::register;
-use diverge_sdk::container_proxy::inside::register::response::Response;
 use diverge_sdk::container_proxy::inside::agent::run as run_endpoint;
 use diverge_sdk::provider::endpoints::containers::agents::run::server::response::{
     AgenticLoopChunk, NotificationChunk,
@@ -380,16 +379,15 @@ async fn rest(pool: Option<&sqlx::PgPool>, history: Continuation) -> Result<(), 
 ///
 /// A value this image will not take is `400`; an agent already
 /// registered is `409`, whatever the second carries — the agent
-/// never changes; the disk failing is `500`. `200`, with the tools
-/// the agent depends on passed back, is the agent held and its
-/// source on disk. The answer does not wait for the agent's
+/// never changes; the disk failing is `500`. `204` is the agent held
+/// and its source on disk. The answer does not wait for the agent's
 /// requirements: they are prepared behind it, while the caller
-/// deploys those tools, and the first run waits for them — see
+/// deploys the agent's tools, and the first run waits for them — see
 /// [`registration`].
 async fn register(
     State(client): State<Arc<Client>>,
     Json(request): Json<register::request::Request>,
-) -> Result<(StatusCode, Json<Response>), Refusal> {
+) -> Result<StatusCode, Refusal> {
     let agent: Agent = match serde_json::from_value(request.arguments) {
         Ok(agent) => agent,
         Err(error) => {
@@ -403,7 +401,7 @@ async fn register(
         }
     };
     match registration::register(agent, client).await {
-        Ok(()) => Ok((StatusCode::OK, Json(Response { dependencies: Vec::new(), permissions: Vec::new() }))),
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(error) => Err((error.status(), Json(error.message()))),
     }
 }
@@ -499,7 +497,19 @@ fn notification(message: Value, is_fatal: bool) -> AgenticLoopChunk {
 
 #[cfg(test)]
 mod tests {
+    use diverge_sdk::shared::containers::info::Document;
+
     use super::*;
+
+    /// The image's `.diverge/DIVERGE.md` is one Diverge accepts, and its
+    /// schema is what `--schema` prints.
+    #[test]
+    fn the_document_agrees_with_the_program() {
+        let document = Document::parse(include_str!("../.diverge/DIVERGE.md"), false).expect("the document is valid");
+        let document = serde_json::to_value(&document).expect("the document is JSON");
+        assert_eq!(document["type"], "agent");
+        assert_eq!(document["schema"], serde_json::to_value(schemars::schema_for!(Agent)).expect("the schema is JSON"));
+    }
 
     /// With no run, a decision finds its queue closed, `409`; a chat
     /// with no content is refused `400` before anything is accepted.

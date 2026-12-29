@@ -26,13 +26,10 @@ The agent's template arguments:
 The full JSON Schema is in the image's document,
 [`.diverge/DIVERGE.md`](.diverge/DIVERGE.md).
 
-The arguments name no tools, and the agent declares none. It is given
-a tool on the civilization, by listing the tool's template on the agent's
-record:
-
-```bash
-diverge run agents edit '{"agent":{"name":"<agent>"},"patch":[{"op":"add","path":"/tools/<tool template id>","value":{}}]}'
-```
+The arguments name no tools. The agent has the tools its template lists
+and the ones attached to it, and the script is told of them on every
+turn. The agent asks its civilization for nothing, so its template's
+`authorizer` is `"none"`.
 
 ## What the script sees
 
@@ -145,17 +142,11 @@ interpreter.
 ## Building
 
 One Rust crate, with its `Containerfile` beside it. The build context
-is this folder. Build it with Diverge itself:
+is this folder:
 
 ```bash
-diverge run images build '{"provider": <provider identity>,
-  "containerfile": "<the text of Containerfile>",
-  "context": {"volume": "<a volume holding this repository>", "path": []},
-  "platforms": ["linux/amd64"]}'
-# … {"built":{"digest":"sha256:…","bytes":…}}
+podman build -f Containerfile .
 ```
-
-The digest is what an agent template names as its image.
 
 The crate takes the Diverge SDK from crates.io, so the build needs
 the network.

@@ -114,13 +114,92 @@
   }
 }
 ---
-# Python
+# Python-Agent
 
-An agent container running the arguments' Python source on every
-turn against the conversation and the caller's tool and resource
-lists; no model. It takes chat, and structured decisions: on a
-decision's run the source is handed the decision, and answers it.
+An agent that runs a Python script of yours in place of a model. Every turn runs the script against the whole
+conversation, and what the script answers is what the agent says. It takes chat messages and structured
+decisions.
+
+## Setting it up
+
+Make an agent template, and an agent from it:
+
+```json
+{
+  "type": "agent",
+  "image": {"digest": "sha256:<this image's digest>",
+            "references": [{"registry": "registry.diverge.network", "name": "diverge/python-agent"}]},
+  "extra_memory": 0,
+  "extra_disk": 0,
+  "arguments": {
+    "python": "said = [block[\"text\"] for block in input[-1] if block[\"type\"] == \"text\"]\n[{\"type\": \"assistant_text_content\", \"text\": \"You said: \" + \" \".join(said)}]",
+    "requirements": {"requests": {"operator": "==", "version": "2.32.3"}}
+  },
+  "authorizer": "none",
+  "tools": []
+}
+```
+
+- **`python`**, required: the script, exactly as it should run.
+- **`requirements`**: the packages it needs, each with one version constraint: `==`, `!=`, `>=`, `>`, `<=`, `<` or
+  `~=`. Leave it out if it needs none.
+- **`authorizer`** is `"none"`: the agent asks the civilization for nothing.
+- **`tools`**: it needs none. List the tool templates your script is to call, or attach the tools later.
+- **`extra_memory`** and **`extra_disk`**: give it more where your script or its packages need it.
+
+It needs no credential. The script is part of the template, so changing it means another template and another
+agent.
+
+## What the script sees
+
+| name | what it holds |
+|---|---|
+| `input` | the conversation so far, a list. Each message sent to the agent is a list of content blocks; everything the agent said, and each tool's answer, is an object. What the agent was just told is last |
+| `tools` | the tools the agent has now, each with its `name` and `inputSchema` |
+| `resources` | the resources those tools offer |
+| `decision` | the structured decision to answer, or `None` when it is a chat |
+
+## What the script answers
+
+A list of objects, as the script's last expression, or printed as JSON:
+
+- **To say something**: `{"type": "assistant_text_content", "text": "…"}`. Images, audio, reasoning and refusals can
+  be said too.
+- **To call a tool**: `{"type": "assistant_tool_call", "id": "<any id>", "name": "<the tool's name>", "arguments": "<its
+  input, as a JSON string>"}`. The script then runs again, with the tool's answer at the end of `input`.
+- **To answer a decision**: `{"type": "structured_decisions_response", "key": decision["key"], "decisions": {…}}`, with
+  one answer for each question, by its id:
+
+| question | answer |
+|---|---|
+| `noul` | `{"noul": 0.25}` |
+| `choice` | `{"probabilities": {"red": 0.7, "blue": 0.3}}`, one for each option's `value` |
+| `score` | `{"probabilities": [0.1, 0.2, 0.7]}`, one for each level, in order |
+
+The agent is done when the script calls no tool. An empty list says nothing. A decision must be answered by then.
+
+## What it is allowed to do
+
+Nothing on your civilization but use the tools it has. The script itself is ordinary Python: it can reach the
+internet, and use the files of its own container.
+
+## What it keeps
+
+- **The conversation**, for as long as the agent exists. Decisions are not part of it.
+- **The packages**, shared by every agent of this image that asks for the same ones. They are checked for updates
+  every 48 hours.
+- **Nothing else.** The script starts afresh each turn, and files it writes are lost when the agent stops.
+
+## If it does not work
+
+| what you see | why, and what to do |
+|---|---|
+| a `python` error with `exception` | the script failed: the error has Python's own message |
+| `deserialize`, `printed` or `no_output` | the script did not answer a list as above |
+| `forbidden` | the script said something only others say, a message or a tool's answer |
+| `unknown_tool` | the agent has no tool of that name: look in `tools` |
+| `requirements` | the packages could not be installed: the error has what `pip` said. The next message tries again |
+
+Nothing stops a script that never ends: give it a limit of its own.
 
 Source: [github.com/divergenetwork/Python-Agent](https://github.com/divergenetwork/Python-Agent).
-
-Credentials: none.
