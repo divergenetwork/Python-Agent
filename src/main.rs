@@ -155,6 +155,9 @@ async fn serve() {
         .route("/register", axum::routing::post(register))
         .route("/run", axum::routing::post(run))
         .route("/enqueue", axum::routing::post(enqueue))
+        // No limit here: the civilization's own, 64 MiB for each message, is
+        // the only one, and the proxy joins those that wait into one request.
+        .layer(axum::extract::DefaultBodyLimit::disable())
         .with_state(Arc::new(Client::new()));
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", diverge_sdk::container_proxy::inside::port()))
