@@ -31,7 +31,7 @@
 //! lock, so two arriving together cannot interleave, and the second
 //! finds the agent set and is refused.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use diverge_sdk::container_proxy::inside::Client;
@@ -53,7 +53,7 @@ pub const SOURCE: &str = "/var/lib/diverge-python/agent.py";
 const HARNESS_SOURCE: &str = include_str!("harness.py");
 
 /// The agent, once registered.
-static AGENT: OnceLock<Agent> = OnceLock::new();
+static AGENT: OnceCell<Agent> = OnceCell::const_new();
 
 /// The registration in progress, if one is.
 static REGISTERING: Mutex<()> = Mutex::const_new(());
